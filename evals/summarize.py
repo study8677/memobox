@@ -264,14 +264,14 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
         else 0.0
     )
     maintenance_ratio = (
-        c_metrics["median_maintenance_seconds"] / saved_seconds * 100 if saved_seconds else float("inf")
+        c_metrics["median_maintenance_seconds"] / saved_seconds * 100 if saved_seconds else None
     )
     checks = {
         "evidence_time_reduction_at_least_25pct": time_reduction >= 25,
         "investigation_command_reduction_at_least_30pct": command_reduction >= 30,
         "correctness_no_regression": c_metrics["mean_correctness"] >= best_correctness,
         "zero_stale_memory_misuse": c_metrics["stale_memory_misuses"] == 0,
-        "maintenance_below_20pct_of_saved_time": maintenance_ratio < 20,
+        "maintenance_below_20pct_of_saved_time": maintenance_ratio is not None and maintenance_ratio < 20,
     }
     return {
         "groups": metrics,
@@ -298,12 +298,14 @@ def render_text(report: dict[str, Any]) -> str:
             f"reuse={item['reuse_rate']:.0%}"
         )
     comparison = report["comparison"]
+    ratio = comparison["maintenance_pct_of_saved_time"]
+    maintenance = "N/A" if ratio is None else f"{ratio:.1f}%"
     lines.append(
         "C vs best A/B: "
         f"evidence={comparison['evidence_time_reduction_pct']:.1f}% faster, "
         f"commands={comparison['investigation_command_reduction_pct']:.1f}% fewer, "
         f"correctness_delta={comparison['correctness_delta']:+.2f}, "
-        f"maintenance={comparison['maintenance_pct_of_saved_time']:.1f}% of saved time"
+        f"maintenance={maintenance} of saved time"
     )
     for name, passed in report["checks"].items():
         lines.append(f"{'PASS' if passed else 'FAIL'} {name}")

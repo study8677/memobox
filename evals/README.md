@@ -64,6 +64,11 @@ baseline:
 - has zero stale-memory misuse; and
 - spends less than 20% of saved evidence time maintaining MemoBox.
 
+When C saves no evidence time or takes longer, the maintenance percentage is
+undefined. The text report shows `N/A` and the JSON field
+`comparison.maintenance_pct_of_saved_time` is `null`. The maintenance check
+fails and the command exits with status 1.
+
 The example data only smoke-tests the reporting pipeline. Product decisions must
 use fresh, real runs. Keep private `.memobox` data local; publish only explicitly
 approved, redacted fixtures.

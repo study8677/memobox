@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from evals.record import append_run
-from evals.summarize import load_runs, load_task_ids, summarize, validate_run
+from evals.summarize import load_runs, load_task_ids, main, summarize, validate_run
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,6 +22,36 @@ def test_example_dogfood_results_cover_paired_tasks_and_pass() -> None:
 
     assert report["passes"] is True
     assert report["groups"]["C"]["reuse_rate"] == 1.0
+
+
+@pytest.mark.parametrize(
+    ("c_seconds", "expected_pct", "expected_text", "exit_code"),
+    [(10, None, "N/A", 1), (12, None, "N/A", 1), (5, 10.0, "10.0%", 0)],
+)
+def test_maintenance_percentage_in_cli_reports(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    c_seconds: int,
+    expected_pct: float | None,
+    expected_text: str,
+    exit_code: int,
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    for run in runs:
+        run["evidence_seconds"] = {"A": 10, "B": 11, "C": c_seconds}[run["group"]]
+        if run["group"] == "C":
+            run["maintenance_seconds"] = 0.5
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    assert main([str(results), "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert report["comparison"]["maintenance_pct_of_saved_time"] == expected_pct
+    assert report["checks"]["maintenance_below_20pct_of_saved_time"] is (exit_code == 0)
+    assert report["passes"] is (exit_code == 0)
+
+    assert main([str(results)]) == exit_code
+    assert f"maintenance={expected_text} of saved time" in capsys.readouterr().out
 
 
 def test_example_results_follow_current_run_schema_required_fields() -> None:
