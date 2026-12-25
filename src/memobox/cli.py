@@ -373,18 +373,20 @@ def parse_source_ref(value: str) -> SourceRef:
 
 def read_raw_trace(path: str) -> list[dict[str, Any] | str]:
     events: list[dict[str, Any] | str] = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            parsed = json.loads(line)
-        except json.JSONDecodeError:
-            events.append(line)
-        else:
-            if isinstance(parsed, dict):
-                events.append(parsed)
+    with Path(path).open("r", encoding="utf-8") as handle:
+        for raw_line in handle:
+            line = raw_line.rstrip("\r\n")
+            if not line.strip():
+                continue
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                events.append(line)
             else:
-                events.append({"value": parsed})
+                if isinstance(parsed, dict):
+                    events.append(parsed)
+                else:
+                    events.append({"value": parsed})
     return events
 
 
