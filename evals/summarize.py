@@ -166,11 +166,15 @@ def validate_run(value: Any, *, location: str = "run") -> dict[str, Any]:
 
 def load_runs(path: Path) -> list[dict[str, Any]]:
     runs: list[dict[str, Any]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip():
-            continue
-        value = json.loads(line)
-        runs.append(validate_run(value, location=f"line {line_number}"))
+    with path.open(encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, 1):
+            if not line.strip():
+                continue
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"line {line_number}: {exc.msg} (column {exc.colno})") from exc
+            runs.append(validate_run(value, location=f"line {line_number}"))
     if not runs:
         raise ValueError("results file contains no runs")
     return runs
