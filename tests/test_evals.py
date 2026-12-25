@@ -114,6 +114,57 @@ def test_append_run_records_opened_and_reused_ids(tmp_path: Path) -> None:
     assert load_runs(results) == [run]
 
 
+@pytest.mark.parametrize("separator", ["\u0085", "\u2028", "\u2029"])
+@pytest.mark.parametrize("line_ending", [b"\n", b"\r\n"])
+def test_unicode_jsonl_notes_survive_append_and_summary(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    separator: str,
+    line_ending: bytes,
+) -> None:
+    examples = load_runs(ROOT / "evals" / "example-results.jsonl")
+    task_id = examples[0]["task_id"]
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text(json.dumps([{"id": task_id}]), encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    notes = {"A": "普通文本\nnext", "B": f"before{separator}after", "C": "done"}
+    runs = sorted(
+        (run | {"notes": notes[run["group"]]} for run in examples if run["task_id"] == task_id),
+        key=lambda run: run["group"],
+    )
+    assert [run["group"] for run in runs] == ["A", "B", "C"]
+    for run in runs[:2]:
+        append_run(results, tasks, run)
+    results.write_bytes(results.read_bytes().replace(b"\n", line_ending))
+    assert separator.encode("utf-8") in results.read_bytes()
+
+    assert load_runs(results) == runs[:2]
+    append_run(results, tasks, runs[2])
+    assert load_runs(results) == runs
+
+    assert main([str(results), "--tasks", str(tasks), "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["passes"] is True
+    assert all(report["groups"][group]["runs"] == 1 for group in "ABC")
+
+
+def test_invalid_json_reports_physical_line_and_prevents_append(tmp_path: Path) -> None:
+    tasks = ROOT / "evals" / "tasks.json"
+    results = tmp_path / "results.jsonl"
+    run = load_runs(ROOT / "evals" / "example-results.jsonl")[0] | {
+        "notes": "first\u0085second\u2028third\u2029last",
+    }
+    append_run(results, tasks, run)
+    results.write_bytes(results.read_bytes() + b"\n{invalid json}\n")
+    original = results.read_bytes()
+
+    with pytest.raises(ValueError, match="line 3"):
+        load_runs(results)
+    with pytest.raises(ValueError, match="line 3"):
+        append_run(results, tasks, run | {"run_id": "new-run"})
+    assert results.read_bytes() == original
+
+
 def test_append_run_rejects_unknown_task_without_writing(tmp_path: Path) -> None:
     tasks = tmp_path / "tasks.json"
     tasks.write_text('[{"id":"known"}]', encoding="utf-8")
