@@ -630,3 +630,19 @@ def test_store_data_directories_cannot_be_symlinks(tmp_path: Path) -> None:
 
     with pytest.raises(MemoBoxStoreError, match="Store directory must not be a symlink"):
         store.initialize()
+
+
+def test_read_raw_trace_preserves_unicode_line_separators(tmp_path: Path) -> None:
+    from memobox.cli import read_raw_trace
+
+    trace = tmp_path / "trace.jsonl"
+    records = [
+        {"role": "user", "text": "before\u2028after"},
+        {"role": "assistant", "text": "alpha\u2029omega"},
+        {"role": "user", "text": "next\u0085line"},
+    ]
+    lines = [json.dumps(r, ensure_ascii=False) for r in records] + ["", "plain fallback text", "42"]
+    trace.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    events = read_raw_trace(str(trace))
+    assert events == [*records, "plain fallback text", {"value": 42}]
