@@ -280,6 +280,50 @@ def test_curate_duplicates_and_merge(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert store.open_mail("task-2").status == "archived"
 
 
+def test_curate_duplicates_does_not_mix_colon_separated_projects(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(make_mail(1, project="app", subject="api:deploy"))
+    store.add_mail(make_mail(2, project="app:api", subject="Deploy"))
+    assert main(["--store", str(store.root), "curate", "duplicates", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
+def test_curate_duplicates_preserves_same_project_normalization_and_filters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(make_mail(1, project="app", subject="API-Deploy"))
+    store.add_mail(make_mail(2, project="app", subject="api_deploy"))
+    store.add_mail(make_mail(3, project="another", subject="API DEPLOY"))
+    assert main(["--store", str(store.root), "curate", "duplicates", "--json"]) == 0
+    groups = json.loads(capsys.readouterr().out)
+    assert len(groups) == 1
+    assert groups[0]["key"] == "app:api deploy"
+    assert {entry["id"] for entry in groups[0]["entries"]} == {"task-1", "task-2"}
+    assert main(["--store", str(store.root), "curate", "duplicates", "--project", "another", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == []
+
+
+def test_curate_duplicates_keeps_two_real_colon_groups_separate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(make_mail(1, project="app", subject="api:deploy"))
+    store.add_mail(make_mail(2, project="app", subject="API:DEPLOY"))
+    store.add_mail(make_mail(3, project="app:api", subject="Deploy"))
+    store.add_mail(make_mail(4, project="app:api", subject="DEPLOY"))
+    assert main(["--store", str(store.root), "curate", "duplicates", "--json"]) == 0
+    groups = json.loads(capsys.readouterr().out)
+    assert len(groups) == 2
+    assert len({group["key"] for group in groups}) == 2
+    assert {frozenset(entry["id"] for entry in group["entries"]) for group in groups} == {
+        frozenset({"task-1", "task-2"}),
+        frozenset({"task-3", "task-4"}),
+    }
+
+
 def test_concurrent_subprocess_writes_keep_every_mail_in_index(tmp_path: Path) -> None:
     store_dir = tmp_path / "concurrent"
     source_root = Path(__file__).resolve().parents[1] / "src"

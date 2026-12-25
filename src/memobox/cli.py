@@ -253,17 +253,18 @@ def cmd_curate(store: JsonMemoBoxStore, args: argparse.Namespace) -> int:
 
 
 def cmd_curate_duplicates(store: JsonMemoBoxStore, args: argparse.Namespace) -> int:
-    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for entry in store.list_index():
         if args.project and entry.project != args.project:
             continue
-        key = f"{entry.project}:{normalize_duplicate_key(entry.subject)}"
-        groups[key].append(entry.to_dict())
+        identity = (entry.project, normalize_duplicate_key(entry.subject))
+        groups[identity].append(entry.to_dict())
     duplicates = [
-        {"key": key, "entries": entries}
-        for key, entries in sorted(groups.items())
+        {"key": format_duplicate_key(identity), "entries": entries}
+        for identity, entries in groups.items()
         if len(entries) > 1
     ]
+    duplicates.sort(key=lambda group: group["key"])
     if args.json:
         print_json(duplicates)
     else:
@@ -399,6 +400,12 @@ def print_verification_report(report: dict[str, Any], action: str) -> None:
     )
     for issue in report["issues"]:
         print(f"{issue['code']}\t{issue['path']}\t{issue['message']}")
+
+
+def format_duplicate_key(identity: tuple[str, str]) -> str:
+    # Keep project:subject labels for ordinary values, but escape embedded
+    # delimiters so two distinct identities cannot share a displayed key.
+    return ":".join(part.replace("\\", "\\\\").replace(":", "\\:") for part in identity)
 
 
 def normalize_duplicate_key(value: str) -> str:
