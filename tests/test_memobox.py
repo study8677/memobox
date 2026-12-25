@@ -280,6 +280,111 @@ def test_curate_duplicates_and_merge(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert store.open_mail("task-2").status == "archived"
 
 
+def test_curate_merge_deduplicates_repeated_ids_with_mocked_store(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import argparse
+    from memobox.cli import cmd_curate_merge
+    from memobox.models import Artifact, SourceRef
+
+    class MockStore:
+        def __init__(self, sources: dict[str, MemoryMail]) -> None:
+            self.sources = sources
+            self.opened: list[str] = []
+            self.added: list[MemoryMail] = []
+            self.archived: list[tuple[str, str]] = []
+
+        def open_mail(self, mail_id: str) -> MemoryMail:
+            self.opened.append(mail_id)
+            return self.sources[mail_id]
+
+        def add_mail(self, mail: MemoryMail) -> MemoryMail:
+            mail.id = f"merged-{len(self.added) + 1}"
+            self.added.append(mail)
+            return mail
+
+        def update_status(self, mail_id: str, status: str) -> None:
+            self.archived.append((mail_id, status))
+
+    mail_a = make_mail(
+        1,
+        subject="Source A",
+        context="Body A",
+        decisions=["D1"],
+        artifacts=[Artifact(kind="file", uri="src/a.py")],
+        source_refs=[SourceRef(kind="commit", ref="aaa111", note="a")],
+    )
+    mail_a.id = "a"
+    mail_b = make_mail(
+        2,
+        subject="Source B",
+        context="Body B",
+        decisions=["D2"],
+        artifacts=[Artifact(kind="file", uri="src/b.py")],
+        source_refs=[SourceRef(kind="commit", ref="bbb222", note="b")],
+    )
+    mail_b.id = "b"
+
+    def run_merge(ids: list[str], *, archive_sources: bool) -> tuple[MockStore, dict[str, object]]:
+        mock_store = MockStore({"a": mail_a, "b": mail_b})
+        args = argparse.Namespace(
+            ids=ids,
+            subject="Merged",
+            summary="Merged summary.",
+            project=None,
+            workspace=None,
+            team=None,
+            role="curator",
+            tags="",
+            archive_sources=archive_sources,
+            json=True,
+        )
+        assert cmd_curate_merge(mock_store, args) == 0  # type: ignore[arg-type]
+        return mock_store, json.loads(capsys.readouterr().out)
+
+    # Repeated IDs: a b a -> deduplicated in first-occurrence order to a b
+    dup_store, dup_payload = run_merge(["a", "b", "a"], archive_sources=True)
+    assert dup_store.opened == ["a", "b"]
+    assert dup_store.archived == [("a", "archived"), ("b", "archived")]
+    assert dup_payload == {
+        "merged_id": "merged-1",
+        "source_ids": ["a", "b"],
+        "archived_sources": True,
+    }
+    merged_dup = dup_store.added[0]
+    assert merged_dup.context.count("## Source: a") == 1
+    assert merged_dup.context.count("## Source: b") == 1
+    assert [art.uri for art in merged_dup.artifacts] == ["src/a.py", "src/b.py"]
+    assert [(ref.kind, ref.ref) for ref in merged_dup.source_refs] == [
+        ("commit", "aaa111"),
+        ("commit", "bbb222"),
+        ("memobox", "a"),
+        ("memobox", "b"),
+    ]
+
+    # Ordinary input: a b -> identical merged output and archival
+    ord_store, ord_payload = run_merge(["a", "b"], archive_sources=True)
+    assert ord_store.opened == ["a", "b"]
+    assert ord_store.archived == [("a", "archived"), ("b", "archived")]
+    assert ord_payload == dup_payload
+    assert ord_store.added[0].context == merged_dup.context
+    assert ord_store.added[0].artifacts == merged_dup.artifacts
+    assert ord_store.added[0].source_refs == merged_dup.source_refs
+
+    # No-archive mode with repeated IDs: still deduplicates and archives nothing
+    no_arch_store, no_arch_payload = run_merge(["a", "b", "a"], archive_sources=False)
+    assert no_arch_store.opened == ["a", "b"]
+    assert no_arch_store.archived == []
+    assert no_arch_payload == {
+        "merged_id": "merged-1",
+        "source_ids": ["a", "b"],
+        "archived_sources": False,
+    }
+    assert no_arch_store.added[0].context == merged_dup.context
+    assert no_arch_store.added[0].artifacts == merged_dup.artifacts
+    assert no_arch_store.added[0].source_refs == merged_dup.source_refs
+
+
 def test_concurrent_subprocess_writes_keep_every_mail_in_index(tmp_path: Path) -> None:
     store_dir = tmp_path / "concurrent"
     source_root = Path(__file__).resolve().parents[1] / "src"
