@@ -256,8 +256,12 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
     )
     best_correctness = max(metrics["A"]["mean_correctness"], metrics["B"]["mean_correctness"])
     c_metrics = metrics["C"]
+    time_reduction = (
+        (best_time - c_metrics["median_evidence_seconds"]) / best_time * 100
+        if best_time
+        else 0.0
+    )
     saved_seconds = max(0.0, best_time - c_metrics["median_evidence_seconds"])
-    time_reduction = (saved_seconds / best_time * 100) if best_time else 0.0
     command_reduction = (
         (best_commands - c_metrics["median_investigation_commands"]) / best_commands * 100
         if best_commands
@@ -300,9 +304,16 @@ def render_text(report: dict[str, Any]) -> str:
     comparison = report["comparison"]
     ratio = comparison["maintenance_pct_of_saved_time"]
     maintenance = "N/A" if ratio is None else f"{ratio:.1f}%"
+    time_reduction = comparison["evidence_time_reduction_pct"]
+    if time_reduction > 0:
+        time_text = f"{time_reduction:.1f}% faster"
+    elif time_reduction < 0:
+        time_text = f"{abs(time_reduction):.1f}% slower"
+    else:
+        time_text = "0.0% faster"
     lines.append(
         "C vs best A/B: "
-        f"evidence={comparison['evidence_time_reduction_pct']:.1f}% faster, "
+        f"evidence={time_text}, "
         f"commands={comparison['investigation_command_reduction_pct']:.1f}% fewer, "
         f"correctness_delta={comparison['correctness_delta']:+.2f}, "
         f"maintenance={maintenance} of saved time"

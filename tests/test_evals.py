@@ -25,6 +25,42 @@ def test_example_dogfood_results_cover_paired_tasks_and_pass() -> None:
 
 
 @pytest.mark.parametrize(
+    ("c_seconds", "expected_pct", "expected_text"),
+    [
+        (75, 25.0, "25.0% faster"),
+        (100, 0.0, "0.0% faster"),
+        (150, -50.0, "50.0% slower"),
+    ],
+)
+def test_signed_evidence_time_change_in_json_and_text(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    c_seconds: int,
+    expected_pct: float,
+    expected_text: str,
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    for run in runs:
+        run["evidence_seconds"] = {
+            "A": 100,
+            "B": 100,
+            "C": c_seconds,
+        }[run["group"]]
+        if run["group"] == "C":
+            run["maintenance_seconds"] = 0
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    expected_exit = 0 if c_seconds == 75 else 1
+    assert main([str(results), "--json"]) == expected_exit
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert report["comparison"]["evidence_time_reduction_pct"] == expected_pct
+
+    assert main([str(results)]) == expected_exit
+    assert f"evidence={expected_text}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
     ("c_seconds", "expected_pct", "expected_text", "exit_code"),
     [(10, None, "N/A", 1), (12, None, "N/A", 1), (5, 10.0, "10.0%", 0)],
 )
