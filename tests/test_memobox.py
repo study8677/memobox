@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from memobox.cli import build_parser, main
+from memobox.cli import build_parser, main, read_raw_trace
 from memobox.models import MemoryMail
 from memobox.store import JsonMemoBoxStore, MemoBoxStoreError
 
@@ -630,3 +630,29 @@ def test_store_data_directories_cannot_be_symlinks(tmp_path: Path) -> None:
 
     with pytest.raises(MemoBoxStoreError, match="Store directory must not be a symlink"):
         store.initialize()
+
+
+@pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\u0085"])
+def test_read_raw_trace_keeps_unicode_separators_inside_json_strings(
+    tmp_path: Path, separator: str
+) -> None:
+    event = {"turn": 1, "message": f"before{separator}after"}
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text(json.dumps(event, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    assert read_raw_trace(str(trace)) == [event]
+
+
+def test_read_raw_trace_keeps_text_blank_and_non_object_fallback(
+    tmp_path: Path,
+) -> None:
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text(
+        'plain text line\r\n\n[1, 2]\n{"turn": 2}\r\n', encoding="utf-8"
+    )
+
+    assert read_raw_trace(str(trace)) == [
+        "plain text line",
+        {"value": [1, 2]},
+        {"turn": 2},
+    ]
