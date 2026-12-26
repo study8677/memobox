@@ -5,11 +5,12 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 
 from memobox.cli import build_parser, main
-from memobox.models import MemoryMail
+from memobox.models import Artifact, MemoryMail, SourceRef
 from memobox.store import JsonMemoBoxStore, MemoBoxStoreError
 
 
@@ -278,6 +279,112 @@ def test_curate_duplicates_and_merge(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert merged.decisions == ["A", "B"]
     assert store.open_mail("task-1").status == "archived"
     assert store.open_mail("task-2").status == "archived"
+
+
+def test_curate_merge_deduplicates_repeated_ids(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(
+        make_mail(
+            1,
+            subject="Source A",
+            context="Context A",
+            artifacts=[Artifact(kind="file", uri="a.py")],
+            source_refs=[SourceRef(kind="note", ref="ref-a")],
+        )
+    )
+    store.add_mail(
+        make_mail(
+            2,
+            subject="Source B",
+            context="Context B",
+            artifacts=[Artifact(kind="file", uri="b.py")],
+            source_refs=[SourceRef(kind="note", ref="ref-b")],
+        )
+    )
+
+    archived_calls: list[tuple[str, str]] = []
+    orig_update_status = store.update_status
+
+    def tracking_update_status(mail_id: str, status: str) -> Any:
+        archived_calls.append((mail_id, status))
+        return orig_update_status(mail_id, status)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(store, "update_status", tracking_update_status)
+        mp.setattr("memobox.cli.JsonMemoBoxStore", lambda *_a, **_kw: store)
+        assert (
+            main(
+                [
+                    "--store",
+                    str(store.root),
+                    "curate",
+                    "merge",
+                    "task-1",
+                    "task-2",
+                    "task-1",
+                    "--subject",
+                    "Merged unique",
+                    "--summary",
+                    "Deduped merge.",
+                    "--json",
+                ]
+            )
+            == 0
+        )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["source_ids"] == ["task-1", "task-2"]
+    assert payload["archived_sources"] is True
+    assert archived_calls == [("task-1", "archived"), ("task-2", "archived")]
+
+    merged = store.open_mail(payload["merged_id"])
+    assert merged.context.count("Context A") == 1
+    assert merged.context.count("Context B") == 1
+    assert [(a.kind, a.uri) for a in merged.artifacts] == [("file", "a.py"), ("file", "b.py")]
+    assert [(r.kind, r.ref) for r in merged.source_refs] == [
+        ("note", "ref-a"),
+        ("note", "ref-b"),
+        ("memobox", "task-1"),
+        ("memobox", "task-2"),
+    ]
+
+
+def test_curate_merge_deduplicates_repeated_ids_without_archiving(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(make_mail(1, subject="Source A", context="Context A"))
+    store.add_mail(make_mail(2, subject="Source B", context="Context B"))
+
+    assert (
+        main(
+            [
+                "--store",
+                str(store.root),
+                "curate",
+                "merge",
+                "task-1",
+                "task-2",
+                "task-1",
+                "--subject",
+                "Merged no archive",
+                "--summary",
+                "Deduped without archive.",
+                "--no-archive-sources",
+                "--json",
+            ]
+        )
+        == 0
+    )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["source_ids"] == ["task-1", "task-2"]
+    assert payload["archived_sources"] is False
+    merged = store.open_mail(payload["merged_id"])
+    assert merged.context.count("Context A") == 1
+    assert merged.context.count("Context B") == 1
+    assert store.open_mail("task-1").status == "inbox"
+    assert store.open_mail("task-2").status == "inbox"
 
 
 def test_curate_duplicates_does_not_mix_colon_separated_projects(
