@@ -284,7 +284,9 @@ def cmd_curate_duplicates(store: JsonMemoBoxStore, args: argparse.Namespace) -> 
 
 
 def cmd_curate_merge(store: JsonMemoBoxStore, args: argparse.Namespace) -> int:
-    mails = [store.open_mail(mail_id) for mail_id in dedupe(args.ids)]
+    source_ids = dedupe(args.ids)
+    mails = (store.preview_mails(source_ids) if args.dry_run
+             else [store.open_mail(mail_id) for mail_id in source_ids])
     first = mails[0]
     merged = MemoryMail(
         id="",

@@ -136,6 +136,19 @@ class JsonMemoBoxStore:
             self._initialize_unlocked()
             return self._open_mail_unlocked(mail_id)
 
+    def preview_mails(self, mail_ids: Iterable[str]) -> list[MemoryMail]:
+        """Read selected mails in one locked snapshot without initializing the store."""
+        ids = list(mail_ids)
+        for mail_id in ids:
+            validate_mail_id(mail_id)
+        with self._exclusive_lock(existing_only=True):
+            for directory in (self.mails_dir, self.traces_dir):
+                if directory.is_symlink() or not directory.is_dir():
+                    raise MemoBoxStoreError(f"Cannot preview: missing or invalid store directory {directory}")
+            if self.index_path.is_symlink() or not self.index_path.is_file():
+                raise MemoBoxStoreError(f"Cannot preview: missing or invalid index {self.index_path}")
+            return [self._open_mail_unlocked(mail_id) for mail_id in ids]
+
     def update_status(self, mail_id: str, status: MemoryStatus) -> MemoryMail:
         validate_mail_id(mail_id)
         validate_status(status)
@@ -249,12 +262,22 @@ class JsonMemoBoxStore:
             directory.mkdir(parents=True, exist_ok=True)
 
     @contextmanager
-    def _exclusive_lock(self) -> Iterator[None]:
-        self.root.mkdir(parents=True, exist_ok=True)
-        if self.lock_path.is_symlink():
-            raise MemoBoxStoreError(f"Lock file must not be a symlink: {self.lock_path}")
-        with self.lock_path.open("a+", encoding="utf-8") as lock_file:
-            self._ensure_lock_byte(lock_file)
+    def _exclusive_lock(self, *, existing_only: bool = False) -> Iterator[None]:
+        if existing_only:
+            if self.lock_path.is_symlink() or not self.lock_path.is_file():
+                raise MemoBoxStoreError(f"Cannot preview: missing or invalid lock file {self.lock_path}")
+        else:
+            self.root.mkdir(parents=True, exist_ok=True)
+            if self.lock_path.is_symlink():
+                raise MemoBoxStoreError(f"Lock file must not be a symlink: {self.lock_path}")
+        # r+ opens an existing file without creating or truncating it; the
+        # Windows locking API also needs a file supporting exclusive locking.
+        with self.lock_path.open("r+" if existing_only else "a+", encoding="utf-8") as lock_file:
+            if existing_only:
+                if os.fstat(lock_file.fileno()).st_size == 0:
+                    raise MemoBoxStoreError(f"Cannot preview: empty lock file {self.lock_path}")
+            else:
+                self._ensure_lock_byte(lock_file)
             self._lock_file(lock_file)
             try:
                 yield

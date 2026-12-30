@@ -356,7 +356,7 @@ def test_curate_merge_preview_matches_commit_without_writes(
     store = JsonMemoBoxStore(tmp_path / "project")
     store.add_mail(make_mail(1, project="first", workspace="desk", team="blue"))
     store.add_mail(make_mail(2, project="second", workspace="lab", team="red"))
-    before = {p: p.read_bytes() for p in store.root.rglob("*.json")}
+    before = {p: None if p.is_dir() else p.read_bytes() for p in store.root.rglob("*")}
     args = [
         "--store", str(store.root), "curate", "merge", *ids, "--subject", "Combined",
         "--summary", "Review", "--valid-until", "2028-03-01", "--json", *options,
@@ -380,7 +380,7 @@ def test_curate_merge_preview_matches_commit_without_writes(
         "valid_until": "2028-03-01",
         "archive_ids": ids[:2] if archive else [],
     }
-    assert {p: p.read_bytes() for p in store.root.rglob("*.json")} == before
+    assert {p: None if p.is_dir() else p.read_bytes() for p in store.root.rglob("*")} == before
 
     assert main(args) == 0
     result = json.loads(capsys.readouterr().out)
@@ -390,6 +390,56 @@ def test_curate_merge_preview_matches_commit_without_writes(
     assert merged.valid_until == preview["valid_until"]
     archived = [i for i in result["source_ids"] if store.open_mail(i).status == "archived"]
     assert archived == preview["archive_ids"]
+
+
+@pytest.mark.parametrize("missing", ["store", "index.json", "mails", "traces", ".lock", "empty-lock"])
+def test_curate_merge_preview_does_not_initialize_incomplete_store(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str,
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    if missing != "store":
+        store.add_mail(make_mail(1))
+        if missing == "empty-lock":
+            store.lock_path.write_bytes(b"")
+        else:
+            path = store.root / missing
+            if path.is_dir():
+                for record in path.iterdir():
+                    record.unlink()
+                path.rmdir()
+            else:
+                path.unlink()
+
+    def snapshot():
+        return {p.relative_to(tmp_path): None if p.is_dir() else p.read_bytes()
+                for p in tmp_path.rglob("*")}
+
+    before = snapshot()
+    assert main([
+        "--store", str(store.root), "curate", "merge", "task-1",
+        "--subject", "Combined", "--summary", "Review", "--dry-run",
+    ]) == 1
+    assert snapshot() == before
+    assert "preview" in capsys.readouterr().err.lower()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows symlink creation may require privileges")
+@pytest.mark.parametrize("name", ["mails", "traces", "index.json", ".lock", "mails/task-1.json"])
+def test_curate_merge_preview_rejects_symlinked_store_entries(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str,
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(make_mail(1))
+    path = store.root / name
+    outside = tmp_path / "outside"
+    path.rename(outside)
+    path.symlink_to(outside, target_is_directory=outside.is_dir())
+    assert main([
+        "--store", str(store.root), "curate", "merge", "task-1",
+        "--subject", "Combined", "--summary", "Review", "--dry-run",
+    ]) == 1
+    assert path.is_symlink()
+    assert "error:" in capsys.readouterr().err
 
 
 def test_curate_merge_preview_text_and_validation(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
