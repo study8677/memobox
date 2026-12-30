@@ -373,7 +373,11 @@ def parse_source_ref(value: str) -> SourceRef:
 
 def read_raw_trace(path: str) -> list[dict[str, Any] | str]:
     events: list[dict[str, Any] | str] = []
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    # Split on physical lines only: str.splitlines() also breaks on
+    # U+2028/U+2029/U+0085, which can appear inside a JSON string and would
+    # split one valid event into text fragments.
+    for raw_line in Path(path).read_text(encoding="utf-8").split("\n"):
+        line = raw_line.removesuffix("\r")
         if not line.strip():
             continue
         try:
