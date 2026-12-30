@@ -383,6 +383,47 @@ def test_curate_duplicates_preserves_same_project_normalization_and_filters(
     assert json.loads(capsys.readouterr().out) == []
 
 
+@pytest.mark.parametrize("as_json", [False, True])
+@pytest.mark.parametrize(
+    ("project", "expected_keys", "expected_ids"),
+    [
+        (None, [":api deploy", r"team\:app:api deploy"], {"task-1", "task-2", "task-3", "task-4"}),
+        ("", [":api deploy"], {"task-1", "task-2"}),
+        ("team:app", [r"team\:app:api deploy"], {"task-3", "task-4"}),
+        ("missing", [], set()),
+    ],
+)
+def test_curate_duplicates_filters_unassigned_projects(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    as_json: bool,
+    project: str | None,
+    expected_keys: list[str],
+    expected_ids: set[str],
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(make_mail(1, project="", subject="API-Deploy"))
+    store.add_mail(make_mail(2, project="", subject="api_deploy"))
+    store.add_mail(make_mail(3, project="team:app", subject="API Deploy"))
+    store.add_mail(make_mail(4, project="team:app", subject="api-deploy"))
+
+    args = ["--store", str(store.root), "curate", "duplicates"]
+    if project is not None:
+        args.extend(["--project", project])
+    if as_json:
+        args.append("--json")
+    assert main(args) == 0
+    output = capsys.readouterr().out
+    if as_json:
+        groups = json.loads(output)
+        assert [group["key"] for group in groups] == expected_keys
+        assert {entry["id"] for group in groups for entry in group["entries"]} == expected_ids
+    else:
+        lines = output.splitlines()
+        assert [line for line in lines if not line.startswith("  ")] == expected_keys
+        assert {line.split()[0] for line in lines if line.startswith("  ")} == expected_ids
+
+
 def test_curate_duplicates_keeps_two_real_colon_groups_separate(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
