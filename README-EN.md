@@ -263,6 +263,14 @@ MemoBox exposes a local file protocol, not an orchestration layer. A model with 
 | `memobox verify` | Read-only cross-file integrity check for bodies, index, and traces |
 | `memobox rebuild-index` | Atomically rebuild the derived index from valid `mails/*.json` truth |
 
+**Reading verification reports.** `memobox verify --json` exits with `0` if validation passes (`ok: true`) and `1` otherwise. Only `memobox rebuild-index --json` adds `rebuilt` (whether it wrote the index) and `indexed_mails` (how many entries it wrote). It exits with `0` only if both `rebuilt` and `ok` are true. A failed check needs human review, even after a rebuild.
+
+| Fictional report excerpt | Result | Exit code |
+| --- | --- | --- |
+| `{"ok": true, "rebuilt": true, "indexed_mails": 3}` | Rebuilt and verified | `0` |
+| `{"ok": false, "rebuilt": false, "indexed_mails": 0}` | Invalid mail prevented rebuilding | `1` |
+| `{"ok": false, "rebuilt": true, "indexed_mails": 3}` | Index written, verification failed | `1` |
+
 Recommended project/global layout:
 
 ```text
