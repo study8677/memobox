@@ -399,6 +399,8 @@ memobox --store .memobox status <id> pinned
 
 默认情况下，重复检查包含已归档的记忆。加上 `--exclude-archived` 后，先排除已归档的记忆，再列出仍有至少两条记忆的分组。`inbox`、`pinned`、`stale` 和 `needs_review` 状态的记忆仍参与检查。
 
+`memobox curate duplicates` 只会列出候选重复分组，不会自动合并它们。分组键由原始 `project`（精确匹配）和规范化后的 `subject`（转小写、将连字符 `-` 与下划线 `_` 视为空格，并折叠连续空白）共同决定，只有筛选后至少包含两条记忆的分组才会输出。例如在同一 `project` 下，`Release_notes`、` RELEASE-notes ` 和 `release  NOTES` 会归为一组，而 `release.notes` 或其他 `project` 中相同标题的记忆则不会归入该组。
+
 在合并命令中加上 `--dry-run --json`，可以预览按首次出现顺序去重的来源 ID、项目、工作区、团队、复查日期和待归档的 ID。省略 `--json` 可查看文本预览。未指定的项目、工作区和团队沿用第一条来源记忆的值，显式传入空字符串则清空对应字段。使用 `--no-archive-sources` 时，待归档列表为空。预览不会创建记忆或生成新 ID，也不会修改来源记忆。
 
 可选参数 `--valid-until` 用于设置合并后记忆的复查日期。可填写 ISO 8601 日期或带时区的日期时间。省略时，即使来源记忆有复查日期，合并后的记忆也不会继承。该日期不会更改访问权限或状态，也不会自动安排复查。

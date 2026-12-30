@@ -397,6 +397,8 @@ memobox --store .memobox status <id> pinned
 
 By default, duplicate reviews include archived entries. With `--exclude-archived`, a group appears only if at least two entries remain after skipping archived ones. Inbox, pinned, stale and needs_review entries still count.
 
+`memobox curate duplicates` lists candidate duplicate groups rather than merging them. Entries are grouped by exact `project` and normalized `subject` (lowercased, with hyphens and underscores treated as spaces and consecutive whitespace collapsed), and only groups with at least two entries after filtering are returned. For example, within the same project, `Release_notes`, ` RELEASE-notes `, and `release  NOTES` group together, whereas `release.notes` or an entry with the same subject in a different project does not.
+
 Add `--dry-run --json` to the merge command to preview the unique source IDs in first-seen order, project, workspace, team, review date and IDs to archive. Omit `--json` for text. The first source supplies any scope you do not specify. An explicit empty string clears that field. With `--no-archive-sources`, the archive list is empty. The preview creates no memory or ID and leaves the sources unchanged.
 
 The optional `--valid-until` sets a review date for the merged memory. Use an ISO 8601 date or a datetime with a time zone. If you omit it, the merged memory has no deadline, even if its sources do. The date does not change access or status or schedule a review.
