@@ -265,6 +265,14 @@ MemoBox 暴露的是本地文件协议，不是召回编排器。大模型如果
 | `memobox verify` | 只读检查正文、索引和 trace 的跨文件一致性 |
 | `memobox rebuild-index` | 以有效 `mails/*.json` 为真相源原子重建派生索引 |
 
+**如何解读校验报告。** `memobox verify --json` 在校验通过（`ok: true`）时返回退出码 `0`，否则返回 `1`。只有 `memobox rebuild-index --json` 的报告还包含 `rebuilt`（是否写入索引）和 `indexed_mails`（写入的索引条目数）。仅当 `rebuilt` 和 `ok` 均为真时，重建命令才返回 `0`。即使已重建索引，校验失败仍需人工排查。
+
+| 虚构的报告片段 | 结果 | 退出码 |
+| --- | --- | --- |
+| `{"ok": true, "rebuilt": true, "indexed_mails": 3}` | 重建成功，校验通过 | `0` |
+| `{"ok": false, "rebuilt": false, "indexed_mails": 0}` | 记忆文件无效，未执行重建 | `1` |
+| `{"ok": false, "rebuilt": true, "indexed_mails": 3}` | 已写入索引，但校验失败 | `1` |
+
 推荐的项目级和全局级布局：
 
 ```text
