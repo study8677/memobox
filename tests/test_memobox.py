@@ -838,6 +838,28 @@ def test_cli_verify_and_rebuild_index_have_json_reports_and_exit_codes(
     assert rebuilt_report["ok"] is True
 
 
+def test_cli_rebuild_index_reports_rebuilt_but_invalid_trace(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "memobox")
+    store.add_mail(make_mail(1))
+    mail_path = store.mail_path("task-1")
+    trace_path = store.trace_path("task-1")
+    trace_path.write_text("not-json\n", encoding="utf-8")
+    mail_before = mail_path.read_bytes()
+    trace_before = trace_path.read_bytes()
+
+    assert main(["--store", str(store.root), "rebuild-index", "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["rebuilt"] is True
+    assert report["ok"] is False
+    assert report["indexed_mails"] == 1
+    assert any(issue["code"] == "invalid_trace" for issue in report["issues"])
+    assert mail_path.read_bytes() == mail_before
+    assert trace_path.read_bytes() == trace_before
+
+
 def test_mail_ids_cannot_escape_store_and_body_id_must_match_filename(
     tmp_path: Path,
 ) -> None:
