@@ -263,6 +263,42 @@ MemoBox exposes a local file protocol, not an orchestration layer. A model with 
 | `memobox verify` | Read-only cross-file integrity check for bodies, index, and traces |
 | `memobox rebuild-index` | Atomically rebuild the derived index from valid `mails/*.json` truth |
 
+### `verify` and `rebuild-index` reports
+
+Add `--json` to either command to get the full report:
+
+| Field | Reported by | Meaning |
+| --- | --- | --- |
+| `ok` | both | `true` only when the bodies, index, and traces have no `issues` |
+| `rebuilt` | `rebuild-index` only | Whether the index was rewritten. `false` means a body was invalid and the old index was left unchanged |
+| `indexed_mails` | `rebuild-index` only | Number of mails written to the new index; `0` when nothing was rebuilt |
+
+| Exit code | `verify` | `rebuild-index` |
+| --- | --- | --- |
+| `0` | `ok` is `true` | `ok` and `rebuilt` are both `true` |
+| `1` | `ok` is `false` | `ok` or `rebuilt` is `false` |
+
+The store is checked again after a rebuild, so `rebuilt: true` alone does not mean `ok: true`: a rebuild only rewrites the index and does not fix a damaged trace. Fictional `rebuild-index --json` excerpts:
+
+```jsonc
+// Success, exit code 0
+{"ok": true, "rebuilt": true, "indexed_mails": 2, "issues": []}
+
+// Not rebuilt: a mail body is invalid, exit code 1
+{
+  "ok": false, "rebuilt": false, "indexed_mails": 0,
+  "issues": [{"code": "invalid_mail", "path": "mails/example-broken.json", "message": "Invalid memory mail: ..."}]
+}
+
+// Rebuilt but not verified: a trace is invalid, exit code 1
+{
+  "ok": false, "rebuilt": true, "indexed_mails": 2,
+  "issues": [{"code": "invalid_trace", "path": "traces/example-task.jsonl", "line": 1, "mail_id": "example-task", "message": "Invalid raw trace at line 1: ..."}]
+}
+```
+
+When a check fails, a person still needs to look at each entry in `issues` and decide what to do. Do not ignore the exit code or skip the check.
+
 Recommended project/global layout:
 
 ```text

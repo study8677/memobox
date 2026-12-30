@@ -265,6 +265,42 @@ MemoBox 暴露的是本地文件协议，不是召回编排器。大模型如果
 | `memobox verify` | 只读检查正文、索引和 trace 的跨文件一致性 |
 | `memobox rebuild-index` | 以有效 `mails/*.json` 为真相源原子重建派生索引 |
 
+### `verify` 与 `rebuild-index` 的报告
+
+两个命令都可以加 `--json` 输出完整报告：
+
+| 字段 | 出现在 | 含义 |
+| --- | --- | --- |
+| `ok` | 两者 | 仅当正文、索引和 trace 都没有 `issues` 时为 `true` |
+| `rebuilt` | 仅 `rebuild-index` | 索引是否已重写。`false` 表示存在无效正文，原索引保持不变 |
+| `indexed_mails` | 仅 `rebuild-index` | 写入新索引的记忆数量；未重建时为 `0` |
+
+| 退出码 | `verify` | `rebuild-index` |
+| --- | --- | --- |
+| `0` | `ok` 为 `true` | `ok` 和 `rebuilt` 均为 `true` |
+| `1` | `ok` 为 `false` | `ok` 或 `rebuilt` 为 `false` |
+
+重建后会再次检查整个 store，因此仅有 `rebuilt: true` 并不等于 `ok: true`：重建只重写索引，不会修复损坏的 trace。以下 `rebuild-index --json` 片段均为虚构示例：
+
+```jsonc
+// 成功，退出码 0
+{"ok": true, "rebuilt": true, "indexed_mails": 2, "issues": []}
+
+// 未重建：存在无效正文，退出码 1
+{
+  "ok": false, "rebuilt": false, "indexed_mails": 0,
+  "issues": [{"code": "invalid_mail", "path": "mails/example-broken.json", "message": "Invalid memory mail: ..."}]
+}
+
+// 已重建但未通过验证：存在无效 trace，退出码 1
+{
+  "ok": false, "rebuilt": true, "indexed_mails": 2,
+  "issues": [{"code": "invalid_trace", "path": "traces/example-task.jsonl", "line": 1, "mail_id": "example-task", "message": "Invalid raw trace at line 1: ..."}]
+}
+```
+
+检查失败时，仍需要人工查看 `issues` 中的每一项并决定如何处理。不要忽略退出码，也不要跳过检查。
+
 推荐的项目级和全局级布局：
 
 ```text
