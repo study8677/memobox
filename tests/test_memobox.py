@@ -1191,6 +1191,32 @@ def test_supersedes_rejects_missing_and_self_references_without_partial_write(
     assert {entry.id for entry in store.list_index()} == {"task-1"}
 
 
+def test_add_command_rejects_both_body_and_body_file(tmp_path: Path, capsys) -> None:
+    from memobox.cli import main as cli_main
+
+    body_file = tmp_path / "body.txt"
+    body_file.write_text("from file", encoding="utf-8")
+    rc = cli_main(
+        [
+            "--store",
+            str(tmp_path / "memobox"),
+            "write",
+            "--subject",
+            "s",
+            "--summary",
+            "sum",
+            "--project",
+            "p",
+            "--body",
+            "inline",
+            "--body-file",
+            str(body_file),
+        ]
+    )
+    assert rc == 1
+    assert "either --body or --body-file" in capsys.readouterr().err
+
+
 def test_freshness_dates_require_iso_8601_and_timezone_for_datetimes() -> None:
     assert make_mail(1, last_verified_at="2026-07-10").last_verified_at == "2026-07-10"
     assert make_mail(1, valid_until="2026-07-10T09:00:00Z").valid_until == (
