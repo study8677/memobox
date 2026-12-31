@@ -154,6 +154,8 @@ def add_write_arguments(parser: argparse.ArgumentParser) -> None:
 
 def cmd_write(store: JsonMemoBoxStore, args: argparse.Namespace) -> int:
     body = args.body
+    if args.body and args.body_file:
+        raise ValueError("Specify either --body or --body-file, not both.")
     if args.body_file:
         body = Path(args.body_file).read_text(encoding="utf-8")
     mail = MemoryMail(
