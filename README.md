@@ -355,9 +355,12 @@ cat .memobox/index.json
 直接同时读取项目和全局索引：
 
 ```bash
-cat .memobox/index.json
-cat ~/.memobox-global/index.json
+cat ".memobox/index.json"
+GLOBAL_STORE="${MEMOBOX_GLOBAL_STORE:-$HOME/.memobox-global}"
+cat "$GLOBAL_STORE/index.json"
 ```
+
+如果执行 `memobox promote` 时用 `--global-store` 指定了目标目录，请改为读取该目录下的 `index.json`。
 
 全局 index 不是第二个默认上下文包。只在任务需要可迁移的跨项目经验时扫描它，并分别记录项目/全局记忆的 opened ids 与 reused ids。全局记录应保持少而精，禁止晋升一次性项目状态、私有路径、推测、秘密、个人数据或机密 raw trace。
 

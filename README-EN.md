@@ -353,9 +353,12 @@ cat .memobox/index.json
 Read project and global indexes directly:
 
 ```bash
-cat .memobox/index.json
-cat ~/.memobox-global/index.json
+cat ".memobox/index.json"
+GLOBAL_STORE="${MEMOBOX_GLOBAL_STORE:-$HOME/.memobox-global}"
+cat "$GLOBAL_STORE/index.json"
 ```
+
+If you passed `--global-store` to `memobox promote`, read `index.json` from the directory you specified instead.
 
 The global index is not a second default context bundle. Scan it only for portable cross-project experience and track project/global opened and reused ids separately. Keep it deliberately small; never promote one-off status, private paths, speculation, secrets, personal data, or confidential raw traces.
 
