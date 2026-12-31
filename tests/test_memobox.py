@@ -261,6 +261,71 @@ def test_file_protocol_lists_directory_without_judging_relevance(tmp_path: Path)
 
 
 @pytest.mark.parametrize(
+    ("ids", "expected_order", "expected_notes"),
+    [
+        (["task-1", "task-2", "task-1"], ["task-1", "task-2"], ["origin-A", "origin-B"]),
+        (["task-2", "task-1", "task-2"], ["task-2", "task-1"], ["origin-B", "origin-A"]),
+    ],
+    ids=["A-B-A", "B-A-B"],
+)
+def test_curate_merge_preserves_distinct_notes_for_shared_source_ref(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    ids: list[str],
+    expected_order: list[str],
+    expected_notes: list[str],
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(
+        make_mail(
+            1,
+            subject="Source A",
+            source_refs=[SourceRef(kind="note", ref="shared", note="origin-A")],
+        )
+    )
+    store.add_mail(
+        make_mail(
+            2,
+            subject="Source B",
+            source_refs=[SourceRef(kind="note", ref="shared", note="origin-B")],
+        )
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("memobox.cli.JsonMemoBoxStore", lambda *_a, **_kw: store)
+        assert (
+            main(
+                [
+                    "--store",
+                    str(store.root),
+                    "curate",
+                    "merge",
+                    *ids,
+                    "--subject",
+                    "Merged shared ref",
+                    "--summary",
+                    "Distinct notes preserved.",
+                    "--no-archive-sources",
+                    "--json",
+                ]
+            )
+            == 0
+        )
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["source_ids"] == expected_order
+    assert payload["archived_sources"] is False
+    expected_refs = [
+        ("note", "shared", expected_notes[0]),
+        ("note", "shared", expected_notes[1]),
+        *[("memobox", mail_id, "merged source") for mail_id in expected_order],
+    ]
+    merged = store.open_mail(payload["merged_id"])
+    assert [(r.kind, r.ref, r.note) for r in merged.source_refs] == expected_refs
+    reopened = JsonMemoBoxStore(store.root).open_mail(payload["merged_id"])
+    assert [(r.kind, r.ref, r.note) for r in reopened.source_refs] == expected_refs
+
+
+@pytest.mark.parametrize(
     "setting, override, expected",
     [
         (None, False, ".memobox-global"),
