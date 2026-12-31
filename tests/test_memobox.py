@@ -145,6 +145,51 @@ def test_cli_write_preserves_reference_targets_after_first_colon(
     ]
 
 
+def test_cli_write_preserves_interleaved_repeated_body_lists_and_empty_defaults(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "memobox"
+    special_decision = "Decision: keep CSV, URL:demo, and UTF-8 café intact"
+    assert main([
+        "--store", str(root),
+        "write",
+        "--subject", "Repeated write lists",
+        "--summary", "Verify interleaved repeated list options and empty defaults.",
+        "--decision", special_decision,
+        "--risk", "First risk",
+        "--next-action", "First action",
+        "--decision", "Second decision",
+        "--next-action", "Second action",
+        "--risk", "Second risk",
+    ]) == 0
+    populated_id = capsys.readouterr().out.strip()
+
+    store = JsonMemoBoxStore(root)
+    populated = store.open_mail(populated_id)
+    assert populated.decisions == [special_decision, "Second decision"]
+    assert populated.next_actions == ["First action", "Second action"]
+    assert populated.risks == ["First risk", "Second risk"]
+
+    assert main([
+        "--store", str(root),
+        "write",
+        "--subject", "Default empty body lists",
+        "--summary", "Verify omitted repeated options default to empty lists.",
+    ]) == 0
+    default_id = capsys.readouterr().out.strip()
+    default_mail = store.open_mail(default_id)
+    assert default_mail.decisions == []
+    assert default_mail.next_actions == []
+    assert default_mail.risks == []
+
+    index_payload = json.loads((root / "index.json").read_text(encoding="utf-8"))
+    assert len(index_payload) == 2
+    for entry in index_payload:
+        assert "decisions" not in entry
+        assert "next_actions" not in entry
+        assert "risks" not in entry
+
+
 def test_cli_write_then_file_protocol_round_trip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     store_dir = tmp_path / "memobox"
     raw_file = tmp_path / "raw.jsonl"
