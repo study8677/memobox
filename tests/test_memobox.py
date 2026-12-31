@@ -1191,6 +1191,44 @@ def test_supersedes_rejects_missing_and_self_references_without_partial_write(
     assert {entry.id for entry in store.list_index()} == {"task-1"}
 
 
+@pytest.mark.parametrize(
+    "sources",
+    [["missing", "task-1", "task-2"], ["task-1", "task-2", "missing"]],
+)
+def test_missing_source_leaves_all_superseded_records_untouched(
+    tmp_path: Path, sources: list[str],
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "memobox")
+    store.add_mail(make_mail(1, status="inbox"))
+    store.add_mail(make_mail(2, status="pinned"))
+    paths = [store.mail_path("task-1"), store.mail_path("task-2"), store.index_path]
+    before = {path: path.read_bytes() for path in paths}
+
+    with pytest.raises(KeyError, match="Memory mail body not found: missing"):
+        store.add_mail(make_mail(3, supersedes=sources), raw_trace=[{"event": "replacement"}])
+
+    for path, original in before.items():
+        assert path.read_bytes() == original
+    assert not store.mail_path("task-3").exists()
+    assert not store.trace_path("task-3").exists()
+
+
+def test_valid_replacement_marks_inbox_and_pinned_sources_stale(tmp_path: Path) -> None:
+    store = JsonMemoBoxStore(tmp_path / "memobox")
+    store.add_mail(make_mail(1, status="inbox"))
+    store.add_mail(make_mail(2, status="pinned"))
+
+    store.add_mail(
+        make_mail(3, supersedes=["task-1", "task-2"]),
+        raw_trace=[{"event": "replacement"}],
+    )
+
+    assert store.open_mail("task-3").supersedes == ["task-1", "task-2"]
+    assert store.trace_path("task-3").is_file()
+    assert store.open_mail("task-1").status == "stale"
+    assert store.open_mail("task-2").status == "stale"
+
+
 def test_freshness_dates_require_iso_8601_and_timezone_for_datetimes() -> None:
     assert make_mail(1, last_verified_at="2026-07-10").last_verified_at == "2026-07-10"
     assert make_mail(1, valid_until="2026-07-10T09:00:00Z").valid_until == (
