@@ -436,6 +436,8 @@ By default, duplicate reviews include archived entries. With `--exclude-archived
 
 Add `--dry-run --json` to the merge command to preview the unique source IDs in first-seen order, project, workspace, team, review date and IDs to archive. Omit `--json` for text. The first source supplies any scope you do not specify. An explicit empty string clears that field. With `--no-archive-sources`, the archive list is empty. The preview creates no memory or ID and leaves the sources unchanged.
 
+Unlike the first-source scope fields (`project`, `workspace`, and `team`), `curate merge` sets `importance` to the highest source rank and `confidence` to the lowest source value regardless of source order, and preserves `0.0` confidence rather than treating it as missing (covered by the `#39`/`#41` regression tests). For example, merging fictional sources with `critical`/`0.92`, `low`/`0.0`, and `high`/`0.67` in any order produces `critical`/`0.0`.
+
 The optional `--valid-until` sets a review date for the merged memory. Use an ISO 8601 date or a datetime with a time zone. If you omit it, the merged memory has no deadline, even if its sources do. The date does not change access or status or schedule a review.
 
 ## Claude Code / Codex Plugin
