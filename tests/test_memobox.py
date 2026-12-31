@@ -1191,6 +1191,35 @@ def test_supersedes_rejects_missing_and_self_references_without_partial_write(
     assert {entry.id for entry in store.list_index()} == {"task-1"}
 
 
+def test_supersedes_rejects_mixed_valid_and_missing_sources_without_partial_write(
+    tmp_path: Path,
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "memobox")
+    inbox_mail = make_mail(1, status="inbox")
+    pinned_mail = make_mail(2, status="pinned")
+    store.add_mail(inbox_mail)
+    store.add_mail(pinned_mail)
+
+    before_index = store.list_index()
+    for supersedes in (
+        ["missing", "task-1", "task-2"],
+        ["task-1", "task-2", "missing"],
+    ):
+        with pytest.raises(KeyError, match="Memory mail body not found: missing"):
+            store.add_mail(make_mail(3, supersedes=supersedes))
+        assert store.list_index() == before_index
+        assert store.open_mail("task-1").status == "inbox"
+        assert store.open_mail("task-2").status == "pinned"
+        with pytest.raises(KeyError):
+            store.open_mail("task-3")
+
+    # Control: all-valid supersession succeeds and marks both sources stale.
+    store.add_mail(make_mail(3, supersedes=["task-1", "task-2"]))
+    assert store.open_mail("task-1").status == "stale"
+    assert store.open_mail("task-2").status == "stale"
+    assert store.open_mail("task-3").status == "inbox"
+
+
 def test_freshness_dates_require_iso_8601_and_timezone_for_datetimes() -> None:
     assert make_mail(1, last_verified_at="2026-07-10").last_verified_at == "2026-07-10"
     assert make_mail(1, valid_until="2026-07-10T09:00:00Z").valid_until == (
