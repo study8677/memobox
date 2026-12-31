@@ -442,6 +442,8 @@ memobox --store .memobox status <id> pinned
 
 可选参数 `--valid-until` 用于设置合并后记忆的复查日期。可填写 ISO 8601 日期或带时区的日期时间。省略时，即使来源记忆有复查日期，合并后的记忆也不会继承。该日期不会更改访问权限或状态，也不会自动安排复查。
 
+合并也可以只有一个不同的来源：传入单个有效 ID，或重复同一个 ID（例如 `memobox curate merge example-id example-id --subject "..." --summary "..."`），都只算一个来源，而不是两个——这与传入两个不同 ID（如 `example-id-a example-id-b`）不同。正常合并仍会创建一条新的合并记录，并默认归档该单个来源。加上 `--dry-run` 可以预览此过程而不创建或修改任何记录；加上 `--no-archive-sources` 则保留来源、不归档。
+
 ## Claude Code / Codex Plugin
 
 MemoBox 第一版插件是 **skills-only plugin**：它不启动 MCP server。读取走 `.memobox` 文件协议，写入和维护走 `memobox` CLI。
