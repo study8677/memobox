@@ -826,6 +826,66 @@ def test_curate_merge_deduplicates_repeated_ids_without_archiving(
     assert store.open_mail("task-2").status == "inbox"
 
 
+@pytest.mark.parametrize(
+    ("ids", "expected_titles"),
+    [
+        (["task-1", "task-2", "task-1"], ["Title A", "Title B"]),
+        (["task-2", "task-1", "task-2"], ["Title B", "Title A"]),
+        (["task-1", "task-1"], ["Title A"]),
+    ],
+)
+def test_curate_merge_preserves_distinct_artifact_titles_for_same_kind_and_uri(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    ids: list[str],
+    expected_titles: list[str],
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(
+        make_mail(
+            1,
+            subject="Source A",
+            context="Context A",
+            artifacts=[Artifact(kind="file", uri="file:note.md", title="Title A")],
+        )
+    )
+    store.add_mail(
+        make_mail(
+            2,
+            subject="Source B",
+            context="Context B",
+            artifacts=[Artifact(kind="file", uri="file:note.md", title="Title B")],
+        )
+    )
+
+    assert (
+        main(
+            [
+                "--store",
+                str(store.root),
+                "curate",
+                "merge",
+                *ids,
+                "--subject",
+                "Merged titles",
+                "--summary",
+                "Same kind and URI, distinct titles.",
+                "--no-archive-sources",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    merged_id = json.loads(capsys.readouterr().out)["merged_id"]
+
+    expected = [("file", "file:note.md", title) for title in expected_titles]
+
+    # Reopen the store so the check reads the persisted artifacts, not in-memory objects.
+    reopened = JsonMemoBoxStore(store.root)
+    for record in (store.open_mail(merged_id), reopened.open_mail(merged_id)):
+        assert [(a.kind, a.uri, a.title) for a in record.artifacts] == expected
+
+
 @pytest.mark.parametrize("deadline", ["2027-02-29", "2028-03-01T09:30:00", ""])
 def test_curate_merge_invalid_deadline_leaves_store_unchanged(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], deadline: str
