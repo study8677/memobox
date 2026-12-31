@@ -434,6 +434,53 @@ def test_promote_options_are_independent(
     assert payload["archived_source"] is (source.status == "archived")
 
 
+def test_promote_custom_target_project_and_ordered_tag_deduplication(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project_store = JsonMemoBoxStore(tmp_path / "project")
+    global_store = JsonMemoBoxStore(tmp_path / "global")
+    source_tags = ["cache", "promoted", "sqlite", "cache"]
+    project_store.add_mail(make_mail(1, project="api-service", tags=list(source_tags)))
+    project_store.add_mail(make_mail(2, project="api-service", tags=["auth", "ops"]))
+
+    assert main([
+        "--store", str(project_store.root),
+        "promote", "task-1",
+        "--global-store", str(global_store.root),
+        "--target-project", "platform-guides",
+        "--tag", "sqlite",
+        "--tag", "runbook",
+        "--tag", "promoted",
+        "--tag", "runbook",
+        "--tag", "release",
+        "--json",
+    ]) == 0
+    custom_payload = json.loads(capsys.readouterr().out)
+    custom_promoted = global_store.open_mail(custom_payload["promoted_id"])
+    assert custom_promoted.project == "platform-guides"
+    assert custom_promoted.tags == ["cache", "promoted", "sqlite", "runbook", "release"]
+    assert global_store.get_index_entry(custom_promoted.id).project == "platform-guides"
+    assert global_store.get_index_entry(custom_promoted.id).tags == [
+        "cache", "promoted", "sqlite", "runbook", "release",
+    ]
+
+    unchanged_source = project_store.open_mail("task-1")
+    assert unchanged_source.project == "api-service"
+    assert unchanged_source.status == "inbox"
+    assert unchanged_source.tags == source_tags
+
+    assert main([
+        "--store", str(project_store.root),
+        "promote", "task-2",
+        "--global-store", str(global_store.root),
+        "--json",
+    ]) == 0
+    default_payload = json.loads(capsys.readouterr().out)
+    default_promoted = global_store.open_mail(default_payload["promoted_id"])
+    assert default_promoted.project == "global"
+    assert default_promoted.tags == ["auth", "ops", "promoted"]
+
+
 def test_curate_duplicates_and_merge(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     store = JsonMemoBoxStore(tmp_path / "project")
     store.add_mail(make_mail(1, subject="Duplicate memory", tags=["one"], decisions=["A"]))
