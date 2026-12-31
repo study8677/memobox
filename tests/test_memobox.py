@@ -605,6 +605,9 @@ def test_curate_merge_preview_matches_commit_without_writes(
         "valid_until": "2028-03-01",
         "importance": "critical",
         "confidence": confidence,
+        "decision_count": 2,
+        "next_action_count": 2,
+        "risk_count": 0,
         "archive_ids": ids[:2] if archive else [],
     }
     assert f"importance='critical' confidence={confidence!r}" in text_preview.splitlines()
@@ -620,6 +623,53 @@ def test_curate_merge_preview_matches_commit_without_writes(
     assert merged.confidence == preview["confidence"]
     archived = [i for i in result["source_ids"] if store.open_mail(i).status == "archived"]
     assert archived == preview["archive_ids"]
+
+
+@pytest.mark.parametrize(
+    ("ids", "expected"),
+    [
+        (["task-1", "task-2", "task-1"], (3, 2, 1)),
+        (["task-2", "task-1"], (3, 2, 1)),
+        (["task-1"], (2, 1, 1)),
+        (["task-3"], (0, 0, 0)),
+    ],
+)
+def test_curate_merge_preview_list_counts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], ids: list[str],
+    expected: tuple[int, int, int],
+) -> None:
+    store = JsonMemoBoxStore(tmp_path / "project")
+    store.add_mail(make_mail(
+        1, decisions=["decision one", "decision two", "decision one"],
+        next_actions=["action one", "action one"], risks=["risk one", "risk one"],
+    ))
+    store.add_mail(make_mail(
+        2, decisions=["decision two", "decision three"],
+        next_actions=["action one", "action two"], risks=["risk one"],
+    ))
+    store.add_mail(make_mail(3, decisions=[], next_actions=[], risks=[]))
+    before = {p: None if p.is_dir() else p.read_bytes() for p in store.root.rglob("*")}
+    args = [
+        "--store", str(store.root), "curate", "merge", *ids,
+        "--subject", "Combined", "--summary", "Review", "--no-archive-sources",
+    ]
+    assert main([*args, "--dry-run", "--json"]) == 0
+    preview_output = capsys.readouterr().out
+    preview = json.loads(preview_output)
+    keys = ("decision_count", "next_action_count", "risk_count")
+    assert tuple(preview[key] for key in keys) == expected
+    assert main([*args, "--dry-run"]) == 0
+    text_preview = capsys.readouterr().out
+    assert " ".join(f"{key}={count}" for key, count in zip(keys, expected)) in text_preview.splitlines()
+    for value in ("decision one", "decision two", "decision three", "action one", "action two", "risk one"):
+        assert value not in preview_output
+        assert value not in text_preview
+    assert {p: None if p.is_dir() else p.read_bytes() for p in store.root.rglob("*")} == before
+
+    assert main(args) == 0
+    merged = store.open_mail(capsys.readouterr().out.strip())
+    assert tuple(map(len, (merged.decisions, merged.next_actions, merged.risks))) == expected
+    assert all(store.open_mail(mail_id).status == "inbox" for mail_id in ids)
 
 
 @pytest.mark.parametrize("missing", ["store", "index.json", "mails", "traces", ".lock", "empty-lock"])
