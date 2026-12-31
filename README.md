@@ -436,7 +436,13 @@ memobox --store .memobox status <id> pinned
 
 `memobox curate duplicates` 只会列出候选重复分组，不会自动合并它们。分组键由原始 `project`（精确匹配）和规范化后的 `subject`（转小写、将连字符 `-` 与下划线 `_` 视为空格，并折叠连续空白）共同决定，只有筛选后至少包含两条记忆的分组才会输出。例如在同一 `project` 下，`Release_notes`、` RELEASE-notes ` 和 `release  NOTES` 会归为一组，而 `release.notes` 或其他 `project` 中相同标题的记忆则不会归入该组。
 
-在合并命令中加上 `--dry-run --json`，可以预览按首次出现顺序去重的来源 ID、项目、工作区、团队、复查日期、合并后的 `importance` 和 `confidence`，以及待归档的 ID。省略 `--json` 可查看文本预览。未指定的项目、工作区和团队沿用第一条来源记忆的值，显式传入空字符串则清空对应字段。使用 `--no-archive-sources` 时，待归档列表为空。预览不会创建记忆或生成新 ID，也不会修改来源记忆。
+在合并命令中加上 `--dry-run --json`，可以预览按首次出现顺序去重的来源 ID、项目、工作区、团队、复查日期、合并后的 `importance` 和 `confidence`、三个有效计数以及待归档的 ID。省略 `--json` 可查看文本预览。未指定的项目、工作区和团队沿用第一条来源记忆的值，显式传入空字符串则清空对应字段。使用 `--no-archive-sources` 时，待归档列表为空。预览不会创建记忆或生成新 ID，也不会修改来源记忆。
+
+**预览中的三个有效计数**
+
+`decision_count`、`next_action_count` 和 `risk_count` 统计的是所有来源记忆合并后、按内容去重得到的有效决策、下一步和风险条目数；重复来源 ID 只算一次，来源顺序不影响结果。计数为 `0` 时也会照常输出 `0`，不会省略，文本预览里表现为 `decision_count=0 next_action_count=0 risk_count=0`。预览只给出计数，不输出条目正文；这些计数与最终合并结果中写入记忆的条目数一致，但 `--dry-run` 本身不写入任何存储。
+
+举个虚构例子：`task-1` 有决策 `A、B、A`，下一步 `X、X`，风险 `R、R`；`task-2` 有决策 `B、C`，下一步 `X、Y`，风险 `R`；`task-3` 三项均为空。无论按 `task-1 task-2 task-1`（重复来源 ID）还是 `task-2 task-1`（调换来源顺序）预览，结果都是 `decision_count=3`、`next_action_count=2`、`risk_count=1`；若只预览 `task-3`，三个计数都是 `0`。去掉 `--dry-run` 才会真正生成合并记忆并按 `--archive-sources` 归档来源。
 
 与沿用第一条来源记忆的范围字段（`project`、`workspace` 和 `team`）不同，`curate merge` 会取来源记忆中最高的 `importance` 等级和最低的 `confidence` 值，且不受来源顺序影响，并将 `0.0` 置信度保留为零值而非视作缺失（已有 `#39`/`#41` 回归测试覆盖）。例如，按任意顺序合并虚构示例 `critical`/`0.92`、`low`/`0.0` 和 `high`/`0.67`，结果始终为 `critical`/`0.0`。
 
