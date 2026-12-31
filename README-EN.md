@@ -440,6 +440,8 @@ Unlike the first-source scope fields (`project`, `workspace`, and `team`), `cura
 
 The optional `--valid-until` sets a review date for the merged memory. Use an ISO 8601 date or a datetime with a time zone. If you omit it, the merged memory has no deadline, even if its sources do. The date does not change access or status or schedule a review.
 
+A merge can also have only one distinct source: passing a single valid ID, or repeating the same ID (for example `memobox curate merge example-id example-id --subject "..." --summary "..."`), counts as one source, not two — unlike two different IDs such as `example-id-a example-id-b`. A normal merge still creates a new merged record and archives that single source by default. Add `--dry-run` to preview this without creating or modifying any record, or `--no-archive-sources` to keep the source unarchived.
+
 ## Claude Code / Codex Plugin
 
 The first MemoBox plugin is a **skills-only plugin**. It does not start an MCP server. Reads use the `.memobox` file protocol; writes and maintenance use the `memobox` CLI.
