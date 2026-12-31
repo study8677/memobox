@@ -42,6 +42,15 @@ When `memobox write --supersedes <id>` is used, every referenced id must already
 
 When a project memory is promoted, the global copy adds a provenance reference containing the absolute project-store path and source id. Promotion copies freshness signals but not the source store's `supersedes` ids, because those ids are scoped to the source store.
 
+### Fields preserved vs. reset by `memobox promote`
+
+| Behavior | Fields |
+| --- | --- |
+| **Preserved verbatim** | `subject`, `summary`, `team`, `role`, `participants`, `importance`, `confidence`, `context`, `decisions`, `artifacts`, `next_actions`, `risks`, `last_verified_at`, `valid_until` |
+| **Preserved + appended** | `tags` (deduplicated with `"promoted"` and any `--tag` values), `source_refs` (appends `memobox` provenance ref `<project_store_root>:<source_id>`) |
+| **Reset / replaced** | `id` (newly assigned by global store), `project` (set to `--target-project`, default `"global"`), `workspace` (reset to `""`), `status` (reset to `"inbox"`), `supersedes` (not copied; store-local), `created_at` / `updated_at` (set on write) |
+| **Optional copy** | Raw trace (`traces/<id>.jsonl`) is copied only when `--with-raw` is passed; source status is set to `"archived"` only when `--archive-source` is passed. |
+
 ```bash
 memobox --store .memobox write \
   --subject "Current deployment procedure" \
