@@ -213,6 +213,50 @@ def test_append_run_rejects_unknown_task_without_writing(tmp_path: Path) -> None
     assert not results.exists()
 
 
+@pytest.mark.parametrize(
+    ("existing_units", "incoming_unit"),
+    [
+        (["tokens", "characters"], "tokens"),
+        (["characters", "tokens"], "characters"),
+        (["tokens", "characters"], "characters"),
+        (["characters", "tokens"], "tokens"),
+    ],
+)
+def test_append_run_rejects_existing_mixed_units_without_changing_file(
+    tmp_path: Path, existing_units: list[str], incoming_unit: str
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+
+    def record(number: int, unit: str) -> dict[str, object]:
+        return {
+            "run_id": f"existing-{number}",
+            "task_id": "real-task",
+            "group": "C",
+            "correctness": 1.0,
+            "evidence_seconds": 1,
+            "investigation_commands": 1,
+            "context_units": number,
+            "context_unit": unit,
+            "stale_memory_misuses": 0,
+            "maintenance_seconds": 0,
+            "opened_memory_ids": [],
+            "reused_memory_ids": [],
+        }
+
+    results.write_text(
+        "".join(json.dumps(record(index, unit)) + "\n" for index, unit in enumerate(existing_units, 1)),
+        encoding="utf-8",
+    )
+    before = results.read_bytes()
+
+    with pytest.raises(ValueError, match="existing runs must use one context_unit"):
+        append_run(results, tasks, record(3, incoming_unit) | {"run_id": "incoming"})
+
+    assert results.read_bytes() == before
+
+
 def test_concurrent_recorders_append_duplicate_run_only_once(tmp_path: Path) -> None:
     tasks = tmp_path / "tasks.json"
     tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
