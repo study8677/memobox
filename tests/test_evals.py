@@ -1224,3 +1224,21 @@ def test_load_runs_reports_physical_line_number_after_whitespace(tmp_path: Path)
         load_runs(results)
     assert "line 3" in str(error.value)
     assert "run must be a JSON object" in str(error.value)
+
+
+
+@pytest.mark.parametrize("group", ["A", "B", "C"])
+def test_validate_run_accepts_exact_group_labels(group: str) -> None:
+    row = _synthetic_run(f"group-{group}", "task-1", group)
+    assert validate_run(row) == row
+
+
+@pytest.mark.parametrize(
+    "group",
+    ["a", " C ", "D", "", None, 1, ["A"], {"label": "A"}],
+)
+def test_validate_run_rejects_non_exact_group_labels(group: object) -> None:
+    row = _synthetic_run("group-invalid", "task-1", "A")
+    row["group"] = group
+    with pytest.raises(ValueError, match="group must be A, B, or C"):
+        validate_run(row)
