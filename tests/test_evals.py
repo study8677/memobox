@@ -24,6 +24,34 @@ def test_example_dogfood_results_cover_paired_tasks_and_pass() -> None:
     assert report["groups"]["C"]["reuse_rate"] == 1.0
 
 
+@pytest.mark.parametrize("unit", ["tokens", "characters"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_cli_context_medians(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], unit: str, reverse: bool
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    values = {"A": (0, 0), "B": (250, 251), "C": (98, 100)}
+    runs = [
+        dict(run, run_id=f"{run['run_id']}-{i}", context_unit=unit, context_units=value)
+        for run in runs
+        for i, value in enumerate(values[run["group"]])
+    ]
+    if reverse:
+        runs.reverse()
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    assert main([str(results), "--json"]) == 0
+    report = summarize(runs, load_task_ids(ROOT / "evals" / "tasks.json"))
+    assert json.loads(capsys.readouterr().out) == report
+
+    assert main([str(results)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    for group, expected in {"A": 0, "B": 250.5, "C": 99}.items():
+        line = next(line for line in lines if line.startswith(f"{group}:"))
+        assert f"context={expected} {unit}" in line
+
+
 @pytest.mark.parametrize(
     ("baseline", "c_commands", "expected_pct", "expected_text", "passes_commands"),
     [
