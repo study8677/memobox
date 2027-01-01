@@ -292,6 +292,26 @@ def test_even_sample_timing_medians_preserve_decimal_cutoffs() -> None:
     assert report["comparison"]["maintenance_pct_of_saved_time"] == 20.0
 
 
+@pytest.mark.parametrize("best_group", ["A", "B"])
+@pytest.mark.parametrize(
+    ("first_score", "delta"),
+    [(0.15, 0.0), (0.14, -0.005), (0.16, 0.005), (0.14999999999999997, -1.5e-17)],
+)
+def test_decimal_correctness_means(best_group: str, first_score: float, delta: float) -> None:
+    runs = []
+    for index, (baseline, score) in enumerate([(0.1, first_score), (0.2, 0.15)]):
+        a, b = (baseline, 0.0) if best_group == "A" else (0.0, baseline)
+        for row in _paired_a_b_c((100, 10, a), (100, 10, b), (75, 7, score)):
+            runs.append(row | {"run_id": f"{index}-{row['group']}"})
+
+    for ordered in (runs, runs[::-1]):
+        report = json.loads(json.dumps(summarize(ordered, {"task"})))
+        assert report["checks"]["correctness_no_regression"] is (delta >= 0)
+        assert report["comparison"]["correctness_delta"] == delta
+        assert report["groups"][best_group]["mean_correctness"] == 0.15
+        assert report["passes"] is (delta >= 0)
+
+
 def test_each_metric_is_compared_with_its_own_best_baseline() -> None:
     # A is fastest, B uses the fewest commands, B has the best correctness, so
     # every comparison has to pick its own baseline instead of one group.

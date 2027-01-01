@@ -7,6 +7,7 @@ import statistics
 import sys
 from collections import defaultdict
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -242,12 +243,17 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
 
     evidence = {g: _median_seconds(by_group[g], "evidence_seconds") for g in GROUPS}
     maintenance = {g: _median_seconds(by_group[g], "maintenance_seconds") for g in GROUPS}
+    # Compare decimal scores exactly, converting to floats only for the report.
+    correctness = {
+        g: statistics.mean(Fraction(str(row["correctness"])) for row in by_group[g])
+        for g in GROUPS
+    }
     metrics: dict[str, dict[str, Any]] = {}
     for group in GROUPS:
         rows = by_group[group]
         metrics[group] = {
             "runs": len(rows),
-            "mean_correctness": statistics.fmean(float(row["correctness"]) for row in rows),
+            "mean_correctness": float(correctness[group]),
             "median_evidence_seconds": float(evidence[group]),
             "median_investigation_commands": median(rows, "investigation_commands"),
             "median_context_units": median(rows, "context_units"),
@@ -262,7 +268,7 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
         metrics["A"]["median_investigation_commands"],
         metrics["B"]["median_investigation_commands"],
     )
-    best_correctness = max(metrics["A"]["mean_correctness"], metrics["B"]["mean_correctness"])
+    correctness_delta = correctness["C"] - max(correctness["A"], correctness["B"])
     c_metrics = metrics["C"]
     saved_seconds = max(Decimal(0), best_time - evidence["C"])
     time_reduction = saved_seconds / best_time * 100 if best_time else Decimal(0)
@@ -275,7 +281,7 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
     checks = {
         "evidence_time_reduction_at_least_25pct": time_reduction >= 25,
         "investigation_command_reduction_at_least_30pct": command_reduction >= 30,
-        "correctness_no_regression": c_metrics["mean_correctness"] >= best_correctness,
+        "correctness_no_regression": correctness_delta >= 0,
         "zero_stale_memory_misuse": c_metrics["stale_memory_misuses"] == 0,
         "maintenance_below_20pct_of_saved_time": maintenance_ratio is not None and maintenance_ratio < 20,
     }
@@ -284,7 +290,7 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
         "comparison": {
             "evidence_time_reduction_pct": float(time_reduction),
             "investigation_command_reduction_pct": command_reduction,
-            "correctness_delta": c_metrics["mean_correctness"] - best_correctness,
+            "correctness_delta": float(correctness_delta),
             "maintenance_pct_of_saved_time": (
                 float(maintenance_ratio) if maintenance_ratio is not None else None
             ),
