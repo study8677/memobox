@@ -62,7 +62,12 @@ def append_run(results: Path, tasks: Path, run: dict[str, Any]) -> dict[str, Any
         existing = []
         if results.exists() and results.stat().st_size:
             existing = load_runs(results)
-        existing_run_ids = {item["run_id"] for item in existing}
+        existing_run_ids: set[str] = set()
+        for item in existing:
+            run_id = item["run_id"]
+            if run_id in existing_run_ids:
+                raise ValueError(f"duplicate run_id: {run_id}")
+            existing_run_ids.add(run_id)
         if normalized["run_id"] in existing_run_ids:
             raise ValueError(f"duplicate run_id: {normalized['run_id']}")
         unknown_existing_tasks = sorted({item["task_id"] for item in existing} - task_ids)

@@ -471,3 +471,33 @@ def test_context_usage_with_unit_in_cli_text_summary(
     text_out = capsys.readouterr().out
     for snippet in expected_snippets:
         assert snippet in text_out
+
+
+@pytest.mark.parametrize("ids", ["aab", "baa", "abac", "caba"])
+@pytest.mark.parametrize("ending", [b"", b"\n"])
+def test_append_run_rejects_duplicate_history_without_writing(
+    tmp_path: Path, ids: str, ending: bytes
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    base = {
+        "task_id": "real-task",
+        "group": "C",
+        "correctness": 1.0,
+        "evidence_seconds": 1.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "context_unit": "tokens",
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    rows = [json.dumps(base | {"run_id": name}).encode() for name in ids]
+    raw = b"\n".join(rows) + ending
+    results.write_bytes(raw)
+
+    with pytest.raises(ValueError, match="duplicate run_id: a"):
+        append_run(results, tasks, base | {"run_id": "new-run"})
+    assert results.read_bytes() == raw
