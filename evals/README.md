@@ -245,3 +245,21 @@ was produced from runs with `context_unit: "tokens"` and the other from runs
 with `context_unit: "characters"`. The numbers alone are not comparable, so
 averaging or benchmarking them as if they shared a unit would be misleading. The
 JSON schema, metric calculation, and input unit validation are unchanged.
+
+### Run-weighted aggregation across tasks
+
+Pairing requires each task to have the same number of runs in groups A, B, and
+C, but different tasks may still have different repeat counts. Group metrics
+aggregate across all recorded runs rather than averaging per-task summaries
+first, so tasks with more repeats carry proportionally more weight.
+
+For example, consider two synthetic tasks where every group scores the same:
+
+- Task A has 1 run per group, each with correctness `0`.
+- Task B has 2 runs per group, each with correctness `1`.
+
+Because each group has 3 runs (`0`, `1`, `1`), the reported mean correctness is
+`2/3` (run-weighted), not `1/2` (equal weight per task). By contrast,
+recording 2 runs in A, 1 run in B, and 2 runs in C for the same task fails
+pairing validation with exit code `2` because the group counts do not match
+within that task.
