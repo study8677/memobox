@@ -1114,3 +1114,36 @@ def test_validate_run_accepts_nonzero_c_group_maintenance_and_stale_misuses(
 ) -> None:
     row = _synthetic_run("baseline-C", "task-1", "C", **{field: value})
     assert validate_run(row)[field] == value
+
+
+@pytest.mark.parametrize("ending", ["", "\n", "\r\n"], ids=["no-lf", "lf", "crlf"])
+def test_append_run_preserves_prefix_and_adds_one_lf_terminated_record(
+    tmp_path: Path, ending: str
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    first = _synthetic_run("append-first", "real-task", "C")
+    second = _synthetic_run("append-second", "real-task", "C", correctness=0.5)
+    encoded_first = (json.dumps(first, ensure_ascii=False, sort_keys=True) + "\n").encode(
+        "utf-8"
+    )
+    prefix = encoded_first[:-1] + ending.encode("utf-8")
+
+    results = tmp_path / "results.jsonl"
+    results.write_bytes(prefix)
+
+    append_run(results, tasks, second)
+
+    raw = results.read_bytes()
+    assert raw.startswith(prefix)
+    assert raw.endswith(b"\n")
+    assert not raw.endswith(b"\n\n")
+    assert raw.count(b"\n") == len(raw.splitlines())
+    lines = raw.decode("utf-8").splitlines()
+    assert len(lines) == 2
+    assert all(line.strip() for line in lines)
+    assert [json.loads(line)["run_id"] for line in lines] == [
+        "append-first",
+        "append-second",
+    ]
+    assert load_runs(results) == [first, second]
