@@ -1242,3 +1242,59 @@ def test_validate_run_rejects_non_exact_group_labels(group: object) -> None:
     row["group"] = group
     with pytest.raises(ValueError, match="group must be A, B, or C"):
         validate_run(row)
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [None, "", "   \n\t ", "中文备注 · café — 日本語"],
+    ids=["omitted", "empty", "whitespace", "multilingual"],
+)
+def test_validate_run_preserves_optional_notes_value(notes: str | None) -> None:
+    row = _synthetic_run("notes-valid", "task-1", "C")
+    if notes is not None:
+        row["notes"] = notes
+    validated = validate_run(row)
+    if notes is None:
+        assert "notes" not in validated
+    else:
+        assert validated["notes"] == notes
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [None, 0, 1.5, True, False, ["a"], {"text": "a"}],
+    ids=["null", "int", "float", "true", "false", "array", "object"],
+)
+def test_validate_run_rejects_non_string_notes(notes: object) -> None:
+    row = _synthetic_run("notes-invalid", "task-1", "C")
+    row["notes"] = notes
+    with pytest.raises(ValueError, match="notes must be a string"):
+        validate_run(row)
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [None, "", "   \n\t ", "中文备注 · café — 日本語"],
+    ids=["omitted", "empty", "whitespace", "multilingual"],
+)
+def test_validate_run_preserves_optional_notes_value(notes: str | None) -> None:
+    row = _synthetic_run("notes-valid", "task-1", "C")
+    if notes is not None:
+        row["notes"] = notes
+    validated = validate_run(row)
+    if notes is None:
+        assert "notes" not in validated
+    else:
+        assert validated["notes"] == notes
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [None, 0, 1.5, True, False, ["a"], {"text": "a"}],
+    ids=["null", "int", "float", "true", "false", "array", "object"],
+)
+def test_validate_run_rejects_non_string_notes(notes: object) -> None:
+    row = _synthetic_run("notes-invalid", "task-1", "C")
+    row["notes"] = notes
+    with pytest.raises(ValueError, match="notes must be a string"):
+        validate_run(row)
