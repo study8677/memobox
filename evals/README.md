@@ -169,6 +169,17 @@ maintenance ratio is `4 / (100 - 75) = 16%` (under 20%). Changing C from 7 to 8
 commands gives only a 20% command reduction against B's 10 commands, so the
 command check fails.
 
+When the best baseline uses zero commands, the percentage reduction is
+undefined. The report displays `0.0% fewer` as a fallback and the 30% check
+fails. Compare the raw median counts to distinguish an increase from no
+change, as in these synthetic examples:
+
+| Best A/B median commands | C median commands | Report | 30% check |
+| --- | --- | --- | --- |
+| 0 | 10 | `0.0% fewer` | Fail |
+| 10 | 10 | `0.0% fewer` | Fail |
+| 10 | 7 | `30.0% fewer` | Pass |
+
 Timing checks use decimal arithmetic before converting the reported percentages
 to ordinary JSON numbers. Rounding in JSON or the text report can therefore
 make a value look exactly like a cutoff even when the decision is on the other
