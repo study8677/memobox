@@ -66,6 +66,11 @@ def append_run(results: Path, tasks: Path, run: dict[str, Any]) -> dict[str, Any
         if normalized["run_id"] in existing_run_ids:
             raise ValueError(f"duplicate run_id: {normalized['run_id']}")
         existing_units = {item["context_unit"] for item in existing}
+        if len(existing_units) > 1:
+            raise ValueError(
+                "existing runs must use one context_unit: "
+                + ", ".join(sorted(existing_units))
+            )
         if existing_units and normalized["context_unit"] not in existing_units:
             raise ValueError(
                 "context_unit must match existing runs: "
