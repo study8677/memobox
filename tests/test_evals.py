@@ -656,6 +656,70 @@ def test_summarize_mixed_legacy_and_modern_memory_rates(reverse_order: bool) -> 
     assert group_c["reuse_rate"] == 1 / 3
 
 
+def test_mixed_memory_fields_normalize_and_report_matching_lists() -> None:
+    rows = [
+        _synthetic_run("mixed-A", "task", "A"),
+        _synthetic_run("mixed-B", "task", "B"),
+        _synthetic_run(
+            "mixed-C",
+            "task",
+            "C",
+            used_memory_ids=["mem-1", "mem-2"],
+            opened_memory_ids=["mem-1", "mem-2", "mem-3"],
+            reused_memory_ids=["mem-1", "mem-2"],
+        ),
+    ]
+
+    normalized = validate_run(rows[-1], location="run 3")
+    assert normalized["opened_memory_ids"] == ["mem-1", "mem-2", "mem-3"]
+    assert normalized["reused_memory_ids"] == ["mem-1", "mem-2"]
+
+    group_c = summarize(rows, {"task"})["groups"]["C"]
+    assert group_c["opened_rate"] == 1.0
+    assert group_c["reuse_rate"] == 1.0
+
+
+def test_mixed_memory_fields_reject_conflicting_legacy_and_reused_lists() -> None:
+    row = _synthetic_run(
+        "conflicting-C",
+        "task",
+        "C",
+        used_memory_ids=["mem-1"],
+        opened_memory_ids=["mem-1", "mem-2"],
+        reused_memory_ids=["mem-2"],
+    )
+
+    with pytest.raises(ValueError) as error:
+        validate_run(row, location="run 1")
+
+    message = str(error.value)
+    assert "used_memory_ids" in message
+    assert "reused_memory_ids" in message
+
+
+@pytest.mark.parametrize(
+    ("present_field", "missing_field"),
+    [
+        ("opened_memory_ids", "reused_memory_ids"),
+        ("reused_memory_ids", "opened_memory_ids"),
+    ],
+)
+def test_mixed_memory_fields_name_each_missing_modern_field(
+    present_field: str, missing_field: str
+) -> None:
+    row = _synthetic_run(
+        "incomplete-C",
+        "task",
+        "C",
+        used_memory_ids=["mem-1"],
+        **{present_field: ["mem-1"]},
+    )
+    del row[missing_field]
+
+    with pytest.raises(ValueError, match=missing_field):
+        validate_run(row, location="run 1")
+
+
 @pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
 @pytest.mark.parametrize(
     ("kind", "expected_diagnostic"),
