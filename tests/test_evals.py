@@ -612,3 +612,108 @@ def test_summarize_accepts_balanced_per_task_counts_with_matching_totals(
 
     report = summarize(rows, {"task-1", "task-2"})
     assert {g: report["groups"][g]["runs"] for g in ("A", "B", "C")} == {"A": 3, "B": 3, "C": 3}
+
+
+def _synthetic_run(run_id: str, task_id: str, group: str, **overrides) -> dict:
+    row = {
+        "run_id": run_id,
+        "task_id": task_id,
+        "group": group,
+        "correctness": 1.0,
+        "evidence_seconds": 10.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "context_unit": "tokens",
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    row.update(overrides)
+    return row
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+@pytest.mark.parametrize(
+    ("kind", "expected_diagnostic"),
+    [
+        ("missing", "results"),
+        ("malformed_json", "Expecting"),
+        ("incomplete_groups", "equal paired A/B/C runs"),
+    ],
+)
+def test_summarizer_cli_exit_2_and_stderr_for_invalid_inputs(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    as_json: bool,
+    kind: str,
+    expected_diagnostic: str,
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text(json.dumps([{"id": "task-1"}]), encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    if kind == "missing":
+        pass  # deliberately absent
+    elif kind == "malformed_json":
+        results.write_text('{"run_id": "broken"\n', encoding="utf-8")
+    else:
+        rows = [
+            _synthetic_run("incomplete-1", "task-1", "A"),
+            _synthetic_run("incomplete-2", "task-1", "B"),
+        ]
+        results.write_text(
+            "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+        )
+
+    argv = [str(results), "--tasks", str(tasks)]
+    if as_json:
+        argv.append("--json")
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: ")
+    assert expected_diagnostic in captured.err
+    if kind == "missing":
+        assert results.name in captured.err
+    elif kind == "malformed_json":
+        assert "line 1" in captured.err
+    else:
+        assert "task-1" in captured.err
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_summarizer_cli_distinguishes_valid_and_valid_but_failing_reports(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    as_json: bool,
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text(json.dumps([{"id": "task-1"}]), encoding="utf-8")
+    rows = [
+        _synthetic_run("ok-A", "task-1", "A", evidence_seconds=40.0, investigation_commands=8),
+        _synthetic_run("ok-B", "task-1", "B", evidence_seconds=40.0, investigation_commands=8),
+        _synthetic_run("ok-C", "task-1", "C", evidence_seconds=20.0, investigation_commands=4),
+    ]
+    results = tmp_path / "results.jsonl"
+    results.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    argv = [str(results), "--tasks", str(tasks)]
+    if as_json:
+        argv.append("--json")
+    assert main(argv) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert (json.loads(captured.out)["passes"] is True) if as_json else ("OVERALL PASS" in captured.out)
+
+    failing_rows = [
+        _synthetic_run("fail-A", "task-1", "A", evidence_seconds=40.0, investigation_commands=1),
+        _synthetic_run("fail-B", "task-1", "B", evidence_seconds=40.0, investigation_commands=1),
+        _synthetic_run("fail-C", "task-1", "C", evidence_seconds=40.0, investigation_commands=9),
+    ]
+    results.write_text(
+        "\n".join(json.dumps(row) for row in failing_rows) + "\n", encoding="utf-8"
+    )
+    assert main(argv) == 1
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert (json.loads(captured.out)["passes"] is False) if as_json else ("OVERALL FAIL" in captured.out)
