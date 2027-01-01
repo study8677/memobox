@@ -169,7 +169,12 @@ def load_runs(path: Path) -> list[dict[str, Any]]:
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
-        value = json.loads(line)
+        try:
+            value = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"line {line_number}: {exc.msg} (column {exc.colno})"
+            ) from None
         runs.append(validate_run(value, location=f"line {line_number}"))
     if not runs:
         raise ValueError("results file contains no runs")
