@@ -938,3 +938,73 @@ def test_summarizer_cli_distinguishes_valid_and_valid_but_failing_reports(
     captured = capsys.readouterr()
     assert captured.err == ""
     assert (json.loads(captured.out)["passes"] is False) if as_json else ("OVERALL FAIL" in captured.out)
+
+
+def _outlier_rows(last_correctness: float) -> list[dict]:
+    rows = []
+    for group in ("A", "B"):
+        for index in (1, 2, 3):
+            rows.append(
+                _synthetic_run(
+                    f"outlier-{group}-{index}",
+                    "task-1",
+                    group,
+                    correctness=0.90,
+                    evidence_seconds=100.0,
+                    investigation_commands=10,
+                    maintenance_seconds=0.0,
+                    context_units=100,
+                    stale_memory_misuses=0,
+                )
+            )
+    c_correctness = [1.0, 1.0, last_correctness]
+    c_evidence = [50.0, 75.0, 250.0]
+    c_commands = [4, 7, 40]
+    c_maintenance = [1.0, 4.0, 55.0]
+    for index in (1, 2, 3):
+        rows.append(
+            _synthetic_run(
+                f"outlier-C-{index}",
+                "task-1",
+                "C",
+                correctness=c_correctness[index - 1],
+                evidence_seconds=c_evidence[index - 1],
+                investigation_commands=c_commands[index - 1],
+                maintenance_seconds=c_maintenance[index - 1],
+                context_units=100,
+                stale_memory_misuses=0,
+            )
+        )
+    return rows
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["as-written", "reversed"])
+def test_outlier_runs_use_medians_for_time_and_mean_for_correctness(reverse: bool) -> None:
+    rows = _outlier_rows(0.4)
+    if reverse:
+        rows = list(reversed(rows))
+    report = summarize(rows, {"task-1"})
+
+    c_metrics = report["groups"]["C"]
+    assert c_metrics["runs"] == 3
+    assert c_metrics["median_evidence_seconds"] == 75.0
+    assert c_metrics["median_investigation_commands"] == 7
+    assert c_metrics["median_maintenance_seconds"] == 4.0
+    assert c_metrics["mean_correctness"] == pytest.approx(0.80)
+    assert c_metrics["stale_memory_misuses"] == 0
+    assert report["comparison"]["evidence_time_reduction_pct"] == 25.0
+    assert report["comparison"]["investigation_command_reduction_pct"] == 30.0
+    assert report["comparison"]["maintenance_pct_of_saved_time"] == 16.0
+    assert report["checks"] == {
+        "evidence_time_reduction_at_least_25pct": True,
+        "investigation_command_reduction_at_least_30pct": True,
+        "correctness_no_regression": False,
+        "zero_stale_memory_misuse": True,
+        "maintenance_below_20pct_of_saved_time": True,
+    }
+    assert report["passes"] is False
+
+    passing = summarize(_outlier_rows(0.7), {"task-1"})
+    assert passing["groups"]["C"]["mean_correctness"] == pytest.approx(0.90)
+    assert all(passing["checks"].values())
+    assert passing["passes"] is True
