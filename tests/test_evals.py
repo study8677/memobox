@@ -250,3 +250,49 @@ def test_validate_run_rejects_memobox_usage_in_baselines() -> None:
 
     with pytest.raises(ValueError, match="group B cannot use MemoBox ids"):
         validate_run(run)
+
+
+@pytest.mark.parametrize("reversed_rows", [False, True])
+@pytest.mark.parametrize(
+    ("c_misuses", "expected_total", "expected_status", "exit_code"),
+    [
+        ([], 0, "PASS", 0),
+        ([1], 1, "FAIL", 1),
+        ([1, 2], 3, "FAIL", 1),
+    ],
+)
+def test_stale_memory_misuse_count_in_cli_reports(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    c_misuses: list[int],
+    expected_total: int,
+    expected_status: str,
+    exit_code: int,
+    reversed_rows: bool,
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    c_runs = [run for run in runs if run["group"] == "C"]
+    for run in c_runs:
+        run["stale_memory_misuses"] = 0
+    for run, count in zip(c_runs, c_misuses):
+        run["stale_memory_misuses"] = count
+    if reversed_rows:
+        runs = list(reversed(runs))
+
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    assert main([str(results), "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert set(report.keys()) == {"groups", "comparison", "checks", "passes"}
+    assert report["groups"]["C"]["stale_memory_misuses"] == expected_total
+    assert report["checks"]["zero_stale_memory_misuse"] is (expected_total == 0)
+    assert report["passes"] is (exit_code == 0)
+
+    assert main([str(results)]) == exit_code
+    text = capsys.readouterr().out
+    assert (
+        f"{expected_status} zero_stale_memory_misuse (stale_memory_misuses={expected_total})"
+        in text.splitlines()
+    )
+    assert f"OVERALL {expected_status}" in text.splitlines()
