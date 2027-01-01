@@ -286,14 +286,20 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
     }
 
 
-def render_text(report: dict[str, Any]) -> str:
+def render_text(report: dict[str, Any], context_unit: str | None = None) -> str:
     lines = []
     for group in GROUPS:
         item = report["groups"][group]
+        context_part = (
+            f"context={item['median_context_units']:.1f} {context_unit} "
+            if context_unit is not None
+            else ""
+        )
         lines.append(
             f"{group}: runs={item['runs']} correctness={item['mean_correctness']:.2f} "
             f"evidence={item['median_evidence_seconds']:.1f}s "
             f"commands={item['median_investigation_commands']:.1f} "
+            f"{context_part}"
             f"opened={item['opened_rate']:.0%} "
             f"reuse={item['reuse_rate']:.0%}"
         )
@@ -333,14 +339,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
-        report = summarize(load_runs(args.results), load_task_ids(args.tasks))
+        runs = load_runs(args.results)
+        report = summarize(runs, load_task_ids(args.tasks))
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     else:
-        print(render_text(report))
+        context_unit = runs[0]["context_unit"]
+        print(render_text(report, context_unit=context_unit))
     return 0 if report["passes"] else 1
 
 

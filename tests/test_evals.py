@@ -360,3 +360,73 @@ def test_validate_run_rejects_memobox_usage_in_baselines() -> None:
 
     with pytest.raises(ValueError, match="group B cannot use MemoBox ids"):
         validate_run(run)
+
+
+@pytest.mark.parametrize(
+    ("context_unit", "group_values", "expected_snippets", "reverse_order"),
+    [
+        (
+            "tokens",
+            {"A": [0, 0], "B": [250, 251], "C": [99, 99]},
+            ["A: ", "context=0.0 tokens ", "context=250.5 tokens ", "context=99.0 tokens "],
+            False,
+        ),
+        (
+            "characters",
+            {"A": [0, 0], "B": [251, 250], "C": [99, 99]},
+            [
+                "A: ",
+                "context=0.0 characters ",
+                "context=250.5 characters ",
+                "context=99.0 characters ",
+            ],
+            True,
+        ),
+    ],
+)
+def test_context_usage_with_unit_in_cli_text_summary(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    context_unit: str,
+    group_values: dict[str, list[int]],
+    expected_snippets: list[str],
+    reverse_order: bool,
+) -> None:
+    tasks = load_task_ids(ROOT / "evals" / "tasks.json")
+    two_tasks = sorted(tasks)[:2]
+    tasks_file = tmp_path / "tasks.json"
+    tasks_file.write_text(
+        json.dumps([{"id": tid} for tid in two_tasks]),
+        encoding="utf-8",
+    )
+    runs = [
+        run for run in load_runs(ROOT / "evals" / "example-results.jsonl") if run["task_id"] in two_tasks
+    ]
+    seen: dict[str, int] = {"A": 0, "B": 0, "C": 0}
+    for run in runs:
+        group = run["group"]
+        idx = seen[group]
+        seen[group] += 1
+        run["context_unit"] = context_unit
+        run["context_units"] = group_values[group][idx]
+    if reverse_order:
+        runs.reverse()
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    # Direct single-argument render_text(report) stays compatible and omits unit.
+    report = summarize(runs, set(two_tasks))
+    from evals.summarize import render_text
+
+    assert "context=" not in render_text(report)
+
+    expected_exit = 0 if report["passes"] else 1
+    assert main([str(results), "--tasks", str(tasks_file), "--json"]) == expected_exit
+    json_report = json.loads(capsys.readouterr().out)
+    assert "context_unit" not in json_report
+    assert json_report["groups"]["B"]["median_context_units"] == 250.5
+
+    assert main([str(results), "--tasks", str(tasks_file)]) == expected_exit
+    text_out = capsys.readouterr().out
+    for snippet in expected_snippets:
+        assert snippet in text_out
