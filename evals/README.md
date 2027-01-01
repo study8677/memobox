@@ -112,6 +112,30 @@ maintenance ratio is `4 / (100 - 75) = 16%` (under 20%). Changing C from 7 to 8
 commands gives only a 20% command reduction against B's 10 commands, so the
 command check fails.
 
+Timing checks use decimal arithmetic before converting the reported percentages
+to ordinary JSON numbers. Rounding in JSON or the text report can therefore
+make a value look exactly like a cutoff even when the decision is on the other
+side. Near a cutoff, the text report includes the actual decision's relation
+to the threshold.
+
+For example, with synthetic timings (all other checks passing):
+
+- If the fastest baseline takes 0.5 s, C takes 0.19999999999999998 s and
+  maintenance takes 0.06 s, the ratio is just below 20%. The JSON field
+  `comparison.maintenance_pct_of_saved_time` is 20.0 and the text shows
+  `20.00% (<20%)`; the maintenance check passes. Exactly 20% instead fails,
+  with the text annotation `20.00% (>=20%)`.
+- If the best baseline takes 0.015000000000000001 s and C takes
+  0.011250000000000001 s, the evidence reduction is just below 25%. The JSON
+  field `comparison.evidence_time_reduction_pct` is 25.0 and the text shows
+  `25.00% (<25%)`; the evidence check fails.
+
+For automated decisions, use the booleans
+`checks.maintenance_below_20pct_of_saved_time` and
+`checks.evidence_time_reduction_at_least_25pct`, not a comparison of the
+reported percentages. The overall `passes` field and CLI exit status (0 for
+pass, 1 for failed checks) are authoritative for a valid report.
+
 When C saves no evidence time or takes longer, the maintenance percentage is
 undefined. The text report shows `N/A` and the JSON field
 `comparison.maintenance_pct_of_saved_time` is `null`. The maintenance check
