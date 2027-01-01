@@ -117,6 +117,24 @@ undefined. The text report shows `N/A` and the JSON field
 `comparison.maintenance_pct_of_saved_time` is `null`. The maintenance check
 fails and the command exits with status 1.
 
+### Exit codes and output channels
+
+The summarizer distinguishes a valid report that misses a threshold from
+input it cannot use:
+
+| Exit code | Meaning | Output |
+| --- | --- | --- |
+| `0` | Valid report, all checks pass | Requested text or JSON report on stdout |
+| `1` | Valid report, one or more checks fail | Requested text or JSON report on stdout |
+| `2` | Input or validation error | Diagnostic on stderr, no JSON report |
+
+These are the summarizer's own outcome codes, not an exhaustive description
+of operating-system-level errors. For automation, treat `0` as pass, `1` as
+a completed evaluation that failed its checks (the report is still safe to
+parse), and `2` as "fix the input first" (there is no report to parse). For
+example, a fictional CI step could publish the JSON report on `0` or `1`,
+fail the job on `1`, and stop with the stderr diagnostic on `2`.
+
 The example data only smoke-tests the reporting pipeline. Product decisions must
 use fresh, real runs. Keep private `.memobox` data local; publish only explicitly
 approved, redacted fixtures.
