@@ -633,6 +633,29 @@ def _synthetic_run(run_id: str, task_id: str, group: str, **overrides) -> dict:
     return row
 
 
+@pytest.mark.parametrize("reverse_order", [False, True])
+def test_summarize_mixed_legacy_and_modern_memory_rates(reverse_order: bool) -> None:
+    tasks = ("legacy", "opened-only", "neither")
+    rows = [
+        _synthetic_run(f"{task}-{group}", task, group)
+        for task in tasks
+        for group in ("A", "B")
+    ]
+    legacy = _synthetic_run("legacy-C", "legacy", "C", used_memory_ids=["mem-1", "mem-2"])
+    del legacy["opened_memory_ids"], legacy["reused_memory_ids"]
+    rows.extend([
+        legacy,
+        _synthetic_run("opened-only-C", "opened-only", "C", opened_memory_ids=["mem-3", "mem-4"]),
+        _synthetic_run("neither-C", "neither", "C"),
+    ])
+    if reverse_order:
+        rows.reverse()
+
+    group_c = summarize(rows, set(tasks))["groups"]["C"]
+    assert group_c["opened_rate"] == 2 / 3
+    assert group_c["reuse_rate"] == 1 / 3
+
+
 @pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
 @pytest.mark.parametrize(
     ("kind", "expected_diagnostic"),
