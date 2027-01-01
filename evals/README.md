@@ -94,6 +94,48 @@ That group reports an opened rate of 2/3 and a reuse rate of 1/3. The
 legacy run contributes to both rates because of the mapping above, even
 though opening was not separately observed for it.
 
+## Use a custom task list
+
+Pass the same file to both commands with `--tasks` to leave `evals/tasks.json`
+unchanged. This example uses synthetic tasks and invented measurements in a
+fresh temporary directory. Keep these rows separate from real results.
+
+```bash
+demo=$(mktemp -d)
+cat > "$demo/tasks.json" <<'JSON'
+[
+  {
+    "id": "demo-port",
+    "prompt": "Which port does the demo use?",
+    "required_facts": ["The demo listens on port 8080."],
+    "evidence": ["demo/config.ini"]
+  },
+  {
+    "id": "demo-test",
+    "prompt": "How do you run the demo tests?",
+    "required_facts": ["Run make test."],
+    "evidence": ["demo/Makefile"]
+  }
+]
+JSON
+
+for task in demo-port demo-test; do
+  for group in A B C; do
+    python3 evals/record.py "$demo/runs.jsonl" --tasks "$demo/tasks.json" \
+      --run-id "$task-$group" --task-id "$task" --group "$group" \
+      --correctness 1 --evidence-seconds 10 --investigation-commands 2 \
+      --context-units 100 --context-unit tokens \
+      --stale-memory-misuses 0 --maintenance-seconds 0
+  done
+done
+python3 evals/summarize.py "$demo/runs.jsonl" --tasks "$demo/tasks.json"
+```
+
+The identical scores produce a valid report but miss the milestone (exit 1).
+Each listed task needs at least one run in each group and equal counts for A,
+B, and C. An unknown task ID, a missing task, or an incomplete set of paired
+runs causes a validation error (exit 2).
+
 ## Summarize
 
 ```bash
