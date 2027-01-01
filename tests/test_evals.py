@@ -205,6 +205,7 @@ def _paired_a_b_c(
         (100.0, 75.04, 24.96, "24.96% (<25%)", False),
         (100.0, 75.001, 24.999, "25.00% (<25%)", False),
         (100.0, 75.0, 25.0, "25.00% (>=25%)", True),
+        (0.3, 0.225, 25.0, "25.00% (>=25%)", True),
         (100.0, 74.96, 25.04, "25.04% (>=25%)", True),
         (100.0, 80.0, 20.0, "20.0%", False),
         (0.0, 5.0, 0.0, "0.0%", False),
@@ -244,6 +245,34 @@ def test_evidence_time_cutoff_is_unambiguous_in_text_summary(
     status = "PASS" if passes else "FAIL"
     assert f"{status} {check}" in output.splitlines()
     assert f"OVERALL {status}" in output.splitlines()
+
+
+def test_exact_decimal_maintenance_limit_fails_even_when_evidence_passes() -> None:
+    runs = _paired_a_b_c(
+        (0.4, 10, 1.0), (0.5, 12, 1.0), (0.3, 6, 1.0), c_maintenance=0.02
+    )
+    report = summarize(runs, {"task"})
+
+    assert report["checks"]["evidence_time_reduction_at_least_25pct"] is True
+    assert report["checks"]["maintenance_below_20pct_of_saved_time"] is False
+    assert report["comparison"]["maintenance_pct_of_saved_time"] == 20.0
+    assert report["passes"] is False
+
+
+def test_even_sample_timing_medians_preserve_decimal_cutoffs() -> None:
+    runs = _paired_a_b_c(
+        (0.1, 10, 1.0), (0.5, 12, 1.0), (0.3, 6, 1.0), c_maintenance=0.01
+    )
+    second = _paired_a_b_c(
+        (0.7, 10, 1.0), (0.5, 12, 1.0), (0.3, 6, 1.0), c_maintenance=0.03
+    )
+    for row in second:
+        row["run_id"] = f"{row['run_id']}-second"
+    report = summarize(runs + second, {"task"})
+
+    assert report["groups"]["A"]["median_evidence_seconds"] == 0.4
+    assert report["comparison"]["evidence_time_reduction_pct"] == 25.0
+    assert report["comparison"]["maintenance_pct_of_saved_time"] == 20.0
 
 
 def test_each_metric_is_compared_with_its_own_best_baseline() -> None:
