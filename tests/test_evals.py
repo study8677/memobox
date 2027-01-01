@@ -1265,3 +1265,77 @@ def test_validate_run_rejects_non_exact_group_labels(group: object) -> None:
     row["group"] = group
     with pytest.raises(ValueError, match="group must be A, B, or C"):
         validate_run(row)
+
+
+def test_load_runs_reports_physical_line_for_malformed_json(tmp_path: Path) -> None:
+    results = tmp_path / "results.jsonl"
+    valid = _synthetic_run("valid-1", "task-1", "A")
+    results.write_text(
+        json.dumps(valid) + "\n\n" + '{"run_id": "broken"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError) as error:
+        load_runs(results)
+    message = str(error.value)
+    assert "line 3" in message
+    assert "Expecting" in message
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_summarizer_cli_reports_physical_line_for_malformed_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], as_json: bool
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text(json.dumps([{"id": "task-1"}]), encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    valid = _synthetic_run("valid-1", "task-1", "A")
+    results.write_text(
+        json.dumps(valid) + "\n\n" + '{"run_id": "broken"\n',
+        encoding="utf-8",
+    )
+    argv = [str(results), "--tasks", str(tasks)]
+    if as_json:
+        argv.append("--json")
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: ")
+    assert "line 3" in captured.err
+    assert "Expecting" in captured.err
+
+
+def test_load_runs_reports_physical_line_for_malformed_json(tmp_path: Path) -> None:
+    results = tmp_path / "results.jsonl"
+    valid = _synthetic_run("valid-1", "task-1", "A")
+    results.write_text(
+        json.dumps(valid) + "\n\n" + '{"run_id": "broken"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError) as error:
+        load_runs(results)
+    message = str(error.value)
+    assert "line 3" in message
+    assert "Expecting" in message
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_summarizer_cli_reports_physical_line_for_malformed_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], as_json: bool
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text(json.dumps([{"id": "task-1"}]), encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    valid = _synthetic_run("valid-1", "task-1", "A")
+    results.write_text(
+        json.dumps(valid) + "\n\n" + '{"run_id": "broken"\n',
+        encoding="utf-8",
+    )
+    argv = [str(results), "--tasks", str(tasks)]
+    if as_json:
+        argv.append("--json")
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("error: ")
+    assert "line 3" in captured.err
+    assert "Expecting" in captured.err
