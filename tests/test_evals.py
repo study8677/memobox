@@ -199,6 +199,53 @@ def _paired_a_b_c(
     return rows
 
 
+@pytest.mark.parametrize(
+    ("baseline", "c_seconds", "expected_pct", "expected_text", "passes"),
+    [
+        (100.0, 75.04, 24.96, "24.96% (<25%)", False),
+        (100.0, 75.001, 24.999, "25.00% (<25%)", False),
+        (100.0, 75.0, 25.0, "25.00% (>=25%)", True),
+        (100.0, 74.96, 25.04, "25.04% (>=25%)", True),
+        (100.0, 80.0, 20.0, "20.0%", False),
+        (0.0, 5.0, 0.0, "0.0%", False),
+    ],
+)
+def test_evidence_time_cutoff_is_unambiguous_in_text_summary(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    baseline: float,
+    c_seconds: float,
+    expected_pct: float,
+    expected_text: str,
+    passes: bool,
+) -> None:
+    runs = _paired_a_b_c(
+        (baseline, 10, 1.0), (baseline + 20, 12, 1.0), (c_seconds, 6, 1.0),
+        c_maintenance=0.0,
+    )
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    args = [str(results), "--tasks", str(tasks)]
+    exit_code = 0 if passes else 1
+    assert main([*args, "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert report["groups"]["C"]["median_evidence_seconds"] == c_seconds
+    assert report["comparison"]["evidence_time_reduction_pct"] == pytest.approx(expected_pct)
+    check = "evidence_time_reduction_at_least_25pct"
+    assert report["checks"][check] is passes
+    assert report["passes"] is passes
+
+    assert main(args) == exit_code
+    output = capsys.readouterr().out
+    assert f"evidence={expected_text} faster," in output
+    status = "PASS" if passes else "FAIL"
+    assert f"{status} {check}" in output.splitlines()
+    assert f"OVERALL {status}" in output.splitlines()
+
+
 def test_each_metric_is_compared_with_its_own_best_baseline() -> None:
     # A is fastest, B uses the fewest commands, B has the best correctness, so
     # every comparison has to pick its own baseline instead of one group.

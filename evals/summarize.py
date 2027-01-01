@@ -312,11 +312,16 @@ def render_text(report: dict[str, Any], context_unit: str | None = None) -> str:
         if maintenance == "20.0%":
             relation = "<20%" if ratio < 20 else ">=20%"
             maintenance = f"{ratio:.2f}% ({relation})"
+    evidence_reduction = comparison["evidence_time_reduction_pct"]
+    evidence = f"{evidence_reduction:.1f}%"
+    if evidence == "25.0%":
+        relation = "<25%" if evidence_reduction < 25 else ">=25%"
+        evidence = f"{evidence_reduction:.2f}% ({relation})"
     command_reduction = comparison["investigation_command_reduction_pct"]
     command_direction = "more" if command_reduction < 0 else "fewer"
     lines.append(
         "C vs best A/B: "
-        f"evidence={comparison['evidence_time_reduction_pct']:.1f}% faster, "
+        f"evidence={evidence} faster, "
         f"commands={abs(command_reduction):.1f}% {command_direction}, "
         f"correctness_delta={comparison['correctness_delta']:+.2f}, "
         f"maintenance={maintenance} of saved time"
