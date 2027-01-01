@@ -48,6 +48,37 @@ history, and file-discovery tool calls made before the first correct evidence.
 character estimate otherwise. A reused id must also appear in opened ids. Groups
 A and B cannot record MemoBox ids, maintenance, or stale-memory misuse.
 
+### Legacy v0.1 rows and memory-use rates
+
+Historical v0.1 result rows contain only `used_memory_ids`. They did not
+distinguish opening a memory body from materially reusing it, so for
+compatibility the parser maps that one field to **both**
+`opened_memory_ids` and `reused_memory_ids`. This is a compatibility
+convention for old data, not newly measured evidence: a legacy row's
+opened rate was never independently measured, and comparing opened rates
+across legacy and modern rows without noting the convention can be
+misleading.
+
+New runs must record the two fields separately — every body opened in
+`opened_memory_ids`, and only the memories that materially changed the
+plan, decision, implementation, or verification in `reused_memory_ids`
+(a reused id must also appear in opened ids). Do not write new rows with
+only `used_memory_ids`.
+
+The opened rate is the share of runs in a group with at least one opened
+id; the reuse rate is the share with at least one reused id. Illustrative
+example only (not a real dogfood result) — three group C runs:
+
+| Run | Recorded fields | Counted as opened | Counted as reused |
+| --- | --- | --- | --- |
+| Legacy v0.1 | `used_memory_ids: ["mem-1"]` | yes (mapped) | yes (mapped) |
+| Modern, opened only | `opened_memory_ids: ["mem-2"]`, `reused_memory_ids: []` | yes | no |
+| Modern, neither | `opened_memory_ids: []`, `reused_memory_ids: []` | no | no |
+
+That group reports an opened rate of 2/3 and a reuse rate of 1/3. The
+legacy run contributes to both rates because of the mapping above, even
+though opening was not separately observed for it.
+
 ## Summarize
 
 ```bash
@@ -55,14 +86,31 @@ python3 evals/summarize.py evals/example-results.jsonl
 python3 evals/summarize.py work/dogfood-results.jsonl --json
 ```
 
-The first dogfood milestone passes when C, compared with the strongest A/B
-baseline:
+The first dogfood milestone passes when C, compared against the best A/B
+baseline selected independently for each metric (minimum median evidence time,
+minimum median investigation commands, and maximum mean correctness):
 
 - reduces median time to first correct evidence by at least 25%;
 - reduces median investigation commands by at least 30%;
 - does not reduce mean correctness;
 - has zero stale-memory misuse; and
-- spends less than 20% of saved evidence time maintaining MemoBox.
+- spends less than 20% of saved evidence time (against the fastest A/B baseline)
+  maintaining MemoBox.
+
+Because baselines are chosen per metric, a single group does not need to win all
+three. For an illustrative (not real) evaluation:
+
+| Group | Median evidence time | Median commands | Mean correctness |
+| --- | --- | --- | --- |
+| A | 100 s | 14 | 0.80 |
+| B | 120 s | 10 | 0.90 |
+| C | 75 s | 7 | 0.90 |
+
+Here C is compared against A's 100 s (25% faster), B's 10 commands (30% fewer),
+and B's 0.90 correctness (no regression). With 4 s of maintenance time, the
+maintenance ratio is `4 / (100 - 75) = 16%` (under 20%). Changing C from 7 to 8
+commands gives only a 20% command reduction against B's 10 commands, so the
+command check fails.
 
 When C saves no evidence time or takes longer, the maintenance percentage is
 undefined. The text report shows `N/A` and the JSON field

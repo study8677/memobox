@@ -25,6 +25,42 @@ def test_example_dogfood_results_cover_paired_tasks_and_pass() -> None:
 
 
 @pytest.mark.parametrize(
+    ("baseline", "c_commands", "expected_pct", "expected_text", "passes_commands"),
+    [
+        (8, 6, 25.0, "25.0% fewer", False),
+        (8, 8, 0.0, "0.0% fewer", False),
+        (8, 10, -25.0, "25.0% more", False),
+        (8, 5, 37.5, "37.5% fewer", True),
+        (0, 10, 0.0, "0.0% fewer", False),
+    ],
+)
+def test_command_change_in_cli_reports(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    baseline: int,
+    c_commands: int,
+    expected_pct: float,
+    expected_text: str,
+    passes_commands: bool,
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    for run in runs:
+        run["investigation_commands"] = c_commands if run["group"] == "C" else baseline
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    exit_code = 0 if passes_commands else 1
+    assert main([str(results), "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert report["comparison"]["investigation_command_reduction_pct"] == expected_pct
+    assert report["checks"]["investigation_command_reduction_at_least_30pct"] is passes_commands
+    assert report["passes"] is passes_commands
+
+    assert main([str(results)]) == exit_code
+    assert f"commands={expected_text}," in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
     ("c_seconds", "expected_pct", "expected_text", "exit_code"),
     [(10, None, "N/A", 1), (12, None, "N/A", 1), (5, 10.0, "10.0%", 0)],
 )
@@ -52,6 +88,44 @@ def test_maintenance_percentage_in_cli_reports(
 
     assert main([str(results)]) == exit_code
     assert f"maintenance={expected_text} of saved time" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("maintenance_seconds", "expected_ratio", "expected_text", "passes", "exit_code"),
+    [
+        (499, 19.96, "19.96% (<20%)", True, 0),
+        (500, 20.0, "20.00% (>=20%)", False, 1),
+        (501, 20.04, "20.04% (>=20%)", False, 1),
+    ],
+)
+def test_maintenance_cutoff_is_unambiguous_in_text_summary(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    maintenance_seconds: int,
+    expected_ratio: float,
+    expected_text: str,
+    passes: bool,
+    exit_code: int,
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    for run in runs:
+        run["evidence_seconds"] = {"A": 5000, "B": 5100, "C": 2500}[run["group"]]
+        if run["group"] == "C":
+            run["maintenance_seconds"] = maintenance_seconds
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    assert main([str(results), "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert report["comparison"]["maintenance_pct_of_saved_time"] == pytest.approx(expected_ratio)
+    assert report["checks"]["maintenance_below_20pct_of_saved_time"] is passes
+    assert report["passes"] is passes
+
+    assert main([str(results)]) == exit_code
+    output = capsys.readouterr().out
+    assert f"maintenance={expected_text} of saved time" in output
+    status = "PASS" if passes else "FAIL"
+    assert f"{status} maintenance_below_20pct_of_saved_time" in output.splitlines()
 
 
 def test_example_results_follow_current_run_schema_required_fields() -> None:
@@ -137,6 +211,83 @@ def test_append_run_rejects_unknown_task_without_writing(tmp_path: Path) -> None
         append_run(results, tasks, run)
 
     assert not results.exists()
+
+
+@pytest.mark.parametrize("existing_order", [("tokens", "characters"), ("characters", "tokens")])
+@pytest.mark.parametrize("incoming_unit", ["tokens", "characters"])
+def test_append_run_rejects_existing_file_with_mixed_context_units(
+    tmp_path: Path,
+    existing_order: tuple[str, str],
+    incoming_unit: str,
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    base = {
+        "task_id": "real-task",
+        "group": "C",
+        "correctness": 1.0,
+        "evidence_seconds": 1.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    initial_rows = [
+        base | {"run_id": f"existing-{idx}", "context_unit": unit}
+        for idx, unit in enumerate(existing_order, 1)
+    ]
+    raw = "".join(json.dumps(row, sort_keys=True) + "\n" for row in initial_rows).encode("utf-8")
+    results.write_bytes(raw)
+
+    incoming = base | {"run_id": "new-run", "context_unit": incoming_unit}
+    with pytest.raises(ValueError, match="mixed context units"):
+        append_run(results, tasks, incoming)
+
+    assert results.read_bytes() == raw
+
+
+@pytest.mark.parametrize(
+    "existing_tasks",
+    [
+        ["removed-task"],
+        ["kept-task", "removed-task"],
+        ["removed-task", "kept-task"],
+    ],
+)
+def test_append_run_rejects_existing_unknown_task_ids(
+    tmp_path: Path,
+    existing_tasks: list[str],
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"kept-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    base = {
+        "group": "C",
+        "correctness": 1.0,
+        "evidence_seconds": 1.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "context_unit": "tokens",
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    initial_rows = [
+        base | {"run_id": f"existing-{idx}", "task_id": task_id}
+        for idx, task_id in enumerate(existing_tasks, 1)
+    ]
+    raw = "".join(json.dumps(row, sort_keys=True) + "\n" for row in initial_rows).encode("utf-8")
+    results.write_bytes(raw)
+
+    incoming = base | {"run_id": "new-kept-run", "task_id": "kept-task"}
+    with pytest.raises(ValueError, match="unknown task ids: removed-task"):
+        append_run(results, tasks, incoming)
+
+    assert results.read_bytes() == raw
 
 
 def test_concurrent_recorders_append_duplicate_run_only_once(tmp_path: Path) -> None:
@@ -254,17 +405,19 @@ def test_validate_run_rejects_memobox_usage_in_baselines() -> None:
 
 @pytest.mark.parametrize("reversed_rows", [False, True])
 @pytest.mark.parametrize(
-    ("c_misuses", "expected_total", "expected_status", "exit_code"),
+    ("misuses_by_task", "expected_total", "expected_status", "exit_code"),
     [
-        ([], 0, "PASS", 0),
-        ([1], 1, "FAIL", 1),
-        ([1, 2], 3, "FAIL", 1),
+        ([0, 0, 0, 0, 0], 0, "PASS", 0),
+        ([1, 0, 0, 0, 0], 1, "FAIL", 1),
+        ([0, 0, 1, 0, 0], 1, "FAIL", 1),
+        ([1, 2, 0, 0, 0], 3, "FAIL", 1),
+        ([1, 0, 2, 0, 0], 3, "FAIL", 1),
     ],
 )
 def test_stale_memory_misuse_count_in_cli_reports(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    c_misuses: list[int],
+    misuses_by_task: list[int],
     expected_total: int,
     expected_status: str,
     exit_code: int,
@@ -272,9 +425,7 @@ def test_stale_memory_misuse_count_in_cli_reports(
 ) -> None:
     runs = load_runs(ROOT / "evals" / "example-results.jsonl")
     c_runs = [run for run in runs if run["group"] == "C"]
-    for run in c_runs:
-        run["stale_memory_misuses"] = 0
-    for run, count in zip(c_runs, c_misuses):
+    for run, count in zip(c_runs, misuses_by_task, strict=True):
         run["stale_memory_misuses"] = count
     if reversed_rows:
         runs = list(reversed(runs))
@@ -292,7 +443,172 @@ def test_stale_memory_misuse_count_in_cli_reports(
     assert main([str(results)]) == exit_code
     text = capsys.readouterr().out
     assert (
-        f"{expected_status} zero_stale_memory_misuse (stale_memory_misuses={expected_total})"
+        f"{expected_status} zero_stale_memory_misuse "
+        f"(group C stale_memory_misuses={expected_total})"
         in text.splitlines()
     )
     assert f"OVERALL {expected_status}" in text.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("context_unit", "group_values", "expected_snippets", "reverse_order"),
+    [
+        (
+            "tokens",
+            {"A": [0, 0], "B": [250, 251], "C": [99, 99]},
+            ["A: ", "context=0.0 tokens ", "context=250.5 tokens ", "context=99.0 tokens "],
+            False,
+        ),
+        (
+            "characters",
+            {"A": [0, 0], "B": [251, 250], "C": [99, 99]},
+            [
+                "A: ",
+                "context=0.0 characters ",
+                "context=250.5 characters ",
+                "context=99.0 characters ",
+            ],
+            True,
+        ),
+    ],
+)
+def test_context_usage_with_unit_in_cli_text_summary(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    context_unit: str,
+    group_values: dict[str, list[int]],
+    expected_snippets: list[str],
+    reverse_order: bool,
+) -> None:
+    tasks = load_task_ids(ROOT / "evals" / "tasks.json")
+    two_tasks = sorted(tasks)[:2]
+    tasks_file = tmp_path / "tasks.json"
+    tasks_file.write_text(
+        json.dumps([{"id": tid} for tid in two_tasks]),
+        encoding="utf-8",
+    )
+    runs = [
+        run for run in load_runs(ROOT / "evals" / "example-results.jsonl") if run["task_id"] in two_tasks
+    ]
+    seen: dict[str, int] = {"A": 0, "B": 0, "C": 0}
+    for run in runs:
+        group = run["group"]
+        idx = seen[group]
+        seen[group] += 1
+        run["context_unit"] = context_unit
+        run["context_units"] = group_values[group][idx]
+    if reverse_order:
+        runs.reverse()
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    # Direct single-argument render_text(report) stays compatible and omits unit.
+    report = summarize(runs, set(two_tasks))
+    from evals.summarize import render_text
+
+    assert "context=" not in render_text(report)
+
+    expected_exit = 0 if report["passes"] else 1
+    assert main([str(results), "--tasks", str(tasks_file), "--json"]) == expected_exit
+    json_report = json.loads(capsys.readouterr().out)
+    assert "context_unit" not in json_report
+    assert json_report["groups"]["B"]["median_context_units"] == 250.5
+
+    assert main([str(results), "--tasks", str(tasks_file)]) == expected_exit
+    text_out = capsys.readouterr().out
+    for snippet in expected_snippets:
+        assert snippet in text_out
+
+
+@pytest.mark.parametrize("ids", ["aab", "baa", "abac", "caba"])
+@pytest.mark.parametrize("ending", [b"", b"\n"])
+def test_append_run_rejects_duplicate_history_without_writing(
+    tmp_path: Path, ids: str, ending: bytes
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    base = {
+        "task_id": "real-task",
+        "group": "C",
+        "correctness": 1.0,
+        "evidence_seconds": 1.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "context_unit": "tokens",
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    rows = [json.dumps(base | {"run_id": name}).encode() for name in ids]
+    raw = b"\n".join(rows) + ending
+    results.write_bytes(raw)
+
+    with pytest.raises(ValueError, match="duplicate run_id: a"):
+        append_run(results, tasks, base | {"run_id": "new-run"})
+    assert results.read_bytes() == raw
+
+
+@pytest.mark.parametrize("reverse_order", [False, True])
+def test_summarize_rejects_unbalanced_per_task_counts_with_balanced_totals(
+    reverse_order: bool,
+) -> None:
+    base = {
+        "correctness": 1.0,
+        "evidence_seconds": 10.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "context_unit": "tokens",
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    rows = []
+    # task-1: A/B/C = 2/1/1, task-2: A/B/C = 1/2/2 -> global totals 3/3/3
+    for idx, (task, grp) in enumerate(
+        [
+            ("task-1", "A"), ("task-1", "A"), ("task-1", "B"), ("task-1", "C"),
+            ("task-2", "A"), ("task-2", "B"), ("task-2", "B"), ("task-2", "C"), ("task-2", "C"),
+        ],
+        1,
+    ):
+        rows.append(base | {"run_id": f"r-{idx}", "task_id": task, "group": grp})
+    if reverse_order:
+        rows.reverse()
+
+    with pytest.raises(ValueError, match="equal paired A/B/C runs"):
+        summarize(rows, {"task-1", "task-2"})
+
+
+@pytest.mark.parametrize("reverse_order", [False, True])
+def test_summarize_accepts_balanced_per_task_counts_with_matching_totals(
+    reverse_order: bool,
+) -> None:
+    base = {
+        "correctness": 1.0,
+        "evidence_seconds": 10.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "context_unit": "tokens",
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    rows = []
+    # task-1: A/B/C = 1/1/1, task-2: A/B/C = 2/2/2 -> global totals 3/3/3
+    for idx, (task, grp) in enumerate(
+        [
+            ("task-1", "A"), ("task-1", "B"), ("task-1", "C"),
+            ("task-2", "A"), ("task-2", "A"), ("task-2", "B"), ("task-2", "B"), ("task-2", "C"), ("task-2", "C"),
+        ],
+        1,
+    ):
+        rows.append(base | {"run_id": f"b-{idx}", "task_id": task, "group": grp})
+    if reverse_order:
+        rows.reverse()
+
+    report = summarize(rows, {"task-1", "task-2"})
+    assert {g: report["groups"][g]["runs"] for g in ("A", "B", "C")} == {"A": 3, "B": 3, "C": 3}

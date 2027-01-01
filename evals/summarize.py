@@ -286,35 +286,48 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
     }
 
 
-def render_text(report: dict[str, Any]) -> str:
+def render_text(report: dict[str, Any], context_unit: str | None = None) -> str:
     lines = []
     for group in GROUPS:
         item = report["groups"][group]
+        context_part = (
+            f"context={item['median_context_units']:.1f} {context_unit} "
+            if context_unit is not None
+            else ""
+        )
         lines.append(
             f"{group}: runs={item['runs']} correctness={item['mean_correctness']:.2f} "
             f"evidence={item['median_evidence_seconds']:.1f}s "
             f"commands={item['median_investigation_commands']:.1f} "
+            f"{context_part}"
             f"opened={item['opened_rate']:.0%} "
             f"reuse={item['reuse_rate']:.0%}"
         )
     comparison = report["comparison"]
     ratio = comparison["maintenance_pct_of_saved_time"]
-    maintenance = "N/A" if ratio is None else f"{ratio:.1f}%"
+    if ratio is None:
+        maintenance = "N/A"
+    else:
+        maintenance = f"{ratio:.1f}%"
+        if maintenance == "20.0%":
+            relation = "<20%" if ratio < 20 else ">=20%"
+            maintenance = f"{ratio:.2f}% ({relation})"
+    command_reduction = comparison["investigation_command_reduction_pct"]
+    command_direction = "more" if command_reduction < 0 else "fewer"
     lines.append(
         "C vs best A/B: "
         f"evidence={comparison['evidence_time_reduction_pct']:.1f}% faster, "
-        f"commands={comparison['investigation_command_reduction_pct']:.1f}% fewer, "
+        f"commands={abs(command_reduction):.1f}% {command_direction}, "
         f"correctness_delta={comparison['correctness_delta']:+.2f}, "
         f"maintenance={maintenance} of saved time"
     )
     for name, passed in report["checks"].items():
-        if name == "zero_stale_memory_misuse":
-            stale_misuses = report["groups"]["C"]["stale_memory_misuses"]
-            lines.append(
-                f"{'PASS' if passed else 'FAIL'} {name} (stale_memory_misuses={stale_misuses})"
-            )
-        else:
-            lines.append(f"{'PASS' if passed else 'FAIL'} {name}")
+        detail = (
+            f" (group C stale_memory_misuses={report['groups']['C']['stale_memory_misuses']})"
+            if name == "zero_stale_memory_misuse"
+            else ""
+        )
+        lines.append(f"{'PASS' if passed else 'FAIL'} {name}{detail}")
     lines.append(f"OVERALL {'PASS' if report['passes'] else 'FAIL'}")
     return "\n".join(lines)
 
@@ -331,14 +344,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
-        report = summarize(load_runs(args.results), load_task_ids(args.tasks))
+        runs = load_runs(args.results)
+        report = summarize(runs, load_task_ids(args.tasks))
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     else:
-        print(render_text(report))
+        context_unit = runs[0]["context_unit"]
+        print(render_text(report, context_unit=context_unit))
     return 0 if report["passes"] else 1
 
 
