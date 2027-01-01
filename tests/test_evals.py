@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from evals.record import append_run
+from evals import record as record_cli
 from evals.summarize import load_runs, load_task_ids, main, summarize, validate_run
 
 
@@ -1147,3 +1148,63 @@ def test_append_run_preserves_prefix_and_adds_one_lf_terminated_record(
         "append-second",
     ]
     assert load_runs(results) == [first, second]
+
+
+def _recorder_argv(results: Path, tasks: Path, run_id: str, *, as_json: bool) -> list[str]:
+    argv = [
+        str(results),
+        "--tasks",
+        str(tasks),
+        "--run-id",
+        run_id,
+        "--task-id",
+        "real-task",
+        "--group",
+        "C",
+        "--correctness",
+        "1.0",
+        "--evidence-seconds",
+        "12.5",
+        "--investigation-commands",
+        "2",
+        "--context-units",
+        "300",
+        "--context-unit",
+        "tokens",
+        "--stale-memory-misuses",
+        "0",
+        "--maintenance-seconds",
+        "1.5",
+    ]
+    if as_json:
+        argv.append("--json")
+    return argv
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_recorder_cli_output_channels_and_duplicate_run_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], as_json: bool
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    run_id = "recorder-cli-run"
+    argv = _recorder_argv(results, tasks, run_id, as_json=as_json)
+
+    assert record_cli.main(argv) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    stored = json.loads(results.read_text(encoding="utf-8").strip())
+    assert stored["run_id"] == run_id
+    if as_json:
+        assert json.loads(captured.out, parse_constant=pytest.fail) == stored
+    else:
+        assert f"recorded {run_id} -> {results}" in captured.out
+
+    before = results.read_bytes()
+    assert record_cli.main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "duplicate run_id" in captured.err
+    assert run_id in captured.err
+    assert results.read_bytes() == before
