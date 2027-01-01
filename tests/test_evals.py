@@ -25,6 +25,42 @@ def test_example_dogfood_results_cover_paired_tasks_and_pass() -> None:
 
 
 @pytest.mark.parametrize(
+    ("baseline", "c_commands", "expected_pct", "expected_text", "passes_commands"),
+    [
+        (8, 6, 25.0, "25.0% fewer", False),
+        (8, 8, 0.0, "0.0% fewer", False),
+        (8, 10, -25.0, "25.0% more", False),
+        (8, 5, 37.5, "37.5% fewer", True),
+        (0, 10, 0.0, "0.0% fewer", False),
+    ],
+)
+def test_command_change_in_cli_reports(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    baseline: int,
+    c_commands: int,
+    expected_pct: float,
+    expected_text: str,
+    passes_commands: bool,
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    for run in runs:
+        run["investigation_commands"] = c_commands if run["group"] == "C" else baseline
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    exit_code = 0 if passes_commands else 1
+    assert main([str(results), "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert report["comparison"]["investigation_command_reduction_pct"] == expected_pct
+    assert report["checks"]["investigation_command_reduction_at_least_30pct"] is passes_commands
+    assert report["passes"] is passes_commands
+
+    assert main([str(results)]) == exit_code
+    assert f"commands={expected_text}," in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
     ("c_seconds", "expected_pct", "expected_text", "exit_code"),
     [(10, None, "N/A", 1), (12, None, "N/A", 1), (5, 10.0, "10.0%", 0)],
 )

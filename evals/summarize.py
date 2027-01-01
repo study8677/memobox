@@ -300,10 +300,12 @@ def render_text(report: dict[str, Any]) -> str:
     comparison = report["comparison"]
     ratio = comparison["maintenance_pct_of_saved_time"]
     maintenance = "N/A" if ratio is None else f"{ratio:.1f}%"
+    command_reduction = comparison["investigation_command_reduction_pct"]
+    command_direction = "more" if command_reduction < 0 else "fewer"
     lines.append(
         "C vs best A/B: "
         f"evidence={comparison['evidence_time_reduction_pct']:.1f}% faster, "
-        f"commands={comparison['investigation_command_reduction_pct']:.1f}% fewer, "
+        f"commands={abs(command_reduction):.1f}% {command_direction}, "
         f"correctness_delta={comparison['correctness_delta']:+.2f}, "
         f"maintenance={maintenance} of saved time"
     )
