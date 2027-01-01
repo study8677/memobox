@@ -265,15 +265,13 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
     best_correctness = max(metrics["A"]["mean_correctness"], metrics["B"]["mean_correctness"])
     c_metrics = metrics["C"]
     saved_seconds = max(Decimal(0), best_time - evidence["C"])
-    time_reduction = float(saved_seconds / best_time * 100) if best_time else 0.0
+    time_reduction = saved_seconds / best_time * 100 if best_time else Decimal(0)
     command_reduction = (
         (best_commands - c_metrics["median_investigation_commands"]) / best_commands * 100
         if best_commands
         else 0.0
     )
-    maintenance_ratio = (
-        float(maintenance["C"] / saved_seconds * 100) if saved_seconds else None
-    )
+    maintenance_ratio = maintenance["C"] / saved_seconds * 100 if saved_seconds else None
     checks = {
         "evidence_time_reduction_at_least_25pct": time_reduction >= 25,
         "investigation_command_reduction_at_least_30pct": command_reduction >= 30,
@@ -284,10 +282,12 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
     return {
         "groups": metrics,
         "comparison": {
-            "evidence_time_reduction_pct": time_reduction,
+            "evidence_time_reduction_pct": float(time_reduction),
             "investigation_command_reduction_pct": command_reduction,
             "correctness_delta": c_metrics["mean_correctness"] - best_correctness,
-            "maintenance_pct_of_saved_time": maintenance_ratio,
+            "maintenance_pct_of_saved_time": (
+                float(maintenance_ratio) if maintenance_ratio is not None else None
+            ),
         },
         "checks": checks,
         "passes": all(checks.values()),
@@ -312,18 +312,20 @@ def render_text(report: dict[str, Any], context_unit: str | None = None) -> str:
             f"reuse={item['reuse_rate']:.0%}"
         )
     comparison = report["comparison"]
+    # Report floats can round onto a cutoff from either side.
+    checks = report["checks"]
     ratio = comparison["maintenance_pct_of_saved_time"]
     if ratio is None:
         maintenance = "N/A"
     else:
         maintenance = f"{ratio:.1f}%"
         if maintenance == "20.0%":
-            relation = "<20%" if ratio < 20 else ">=20%"
+            relation = "<20%" if checks["maintenance_below_20pct_of_saved_time"] else ">=20%"
             maintenance = f"{ratio:.2f}% ({relation})"
     evidence_reduction = comparison["evidence_time_reduction_pct"]
     evidence = f"{evidence_reduction:.1f}%"
     if evidence == "25.0%":
-        relation = "<25%" if evidence_reduction < 25 else ">=25%"
+        relation = ">=25%" if checks["evidence_time_reduction_at_least_25pct"] else "<25%"
         evidence = f"{evidence_reduction:.2f}% ({relation})"
     command_reduction = comparison["investigation_command_reduction_pct"]
     command_direction = "more" if command_reduction < 0 else "fewer"
@@ -334,7 +336,7 @@ def render_text(report: dict[str, Any], context_unit: str | None = None) -> str:
         f"correctness_delta={comparison['correctness_delta']:+.2f}, "
         f"maintenance={maintenance} of saved time"
     )
-    for name, passed in report["checks"].items():
+    for name, passed in checks.items():
         detail = (
             f" (group C stale_memory_misuses={report['groups']['C']['stale_memory_misuses']})"
             if name == "zero_stale_memory_misuse"

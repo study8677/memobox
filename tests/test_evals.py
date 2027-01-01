@@ -206,6 +206,8 @@ def _paired_a_b_c(
         (100.0, 75.001, 24.999, "25.00% (<25%)", False),
         (100.0, 75.0, 25.0, "25.00% (>=25%)", True),
         (0.3, 0.225, 25.0, "25.00% (>=25%)", True),
+        # The reduction is just below 25% but rounds to 25.0 as a float.
+        (0.015000000000000001, 0.011250000000000001, 25.0, "25.00% (<25%)", False),
         (100.0, 74.96, 25.04, "25.04% (>=25%)", True),
         (100.0, 80.0, 20.0, "20.0%", False),
         (0.0, 5.0, 0.0, "0.0%", False),
@@ -245,6 +247,21 @@ def test_evidence_time_cutoff_is_unambiguous_in_text_summary(
     status = "PASS" if passes else "FAIL"
     assert f"{status} {check}" in output.splitlines()
     assert f"OVERALL {status}" in output.splitlines()
+
+
+def test_maintenance_just_below_limit_passes_when_report_rounds_to_20() -> None:
+    from evals.summarize import render_text
+
+    runs = _paired_a_b_c(
+        (0.5, 10, 1.0), (0.6, 12, 1.0), (0.19999999999999998, 6, 1.0),
+        c_maintenance=0.06,
+    )
+    report = summarize(runs, {"task"})
+
+    assert report["comparison"]["maintenance_pct_of_saved_time"] == 20.0
+    assert report["checks"]["maintenance_below_20pct_of_saved_time"] is True
+    assert report["passes"] is True
+    assert "maintenance=20.00% (<20%) of saved time" in render_text(report)
 
 
 def test_exact_decimal_maintenance_limit_fails_even_when_evidence_passes() -> None:
