@@ -128,6 +128,40 @@ def test_maintenance_cutoff_is_unambiguous_in_text_summary(
     assert f"{status} maintenance_below_20pct_of_saved_time" in output.splitlines()
 
 
+@pytest.mark.parametrize(
+    ("c_score", "expected_text"),
+    [
+        (0.799, "-0.001"),
+        (0.800, "+0.00"),
+        (0.801, "+0.001"),
+        (0.799999, "-1e-06"),
+        (0.75, "-0.05"),
+        (0.85, "+0.05"),
+    ],
+)
+def test_correctness_delta_in_cli_reports(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    c_score: float,
+    expected_text: str,
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    for run in runs:
+        run["correctness"] = {"A": 0.7, "B": 0.8, "C": c_score}[run["group"]]
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    passes = c_score >= 0.8
+    exit_code = 0 if passes else 1
+    assert main([str(results), "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert report["comparison"]["correctness_delta"] == pytest.approx(c_score - 0.8)
+    assert report["checks"]["correctness_no_regression"] is passes
+
+    assert main([str(results)]) == exit_code
+    assert f"correctness_delta={expected_text}," in capsys.readouterr().out
+
+
 def test_example_results_follow_current_run_schema_required_fields() -> None:
     schema = json.loads((ROOT / "evals" / "run.schema.json").read_text(encoding="utf-8"))
     required = set(schema["required"])

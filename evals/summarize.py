@@ -314,11 +314,15 @@ def render_text(report: dict[str, Any], context_unit: str | None = None) -> str:
             maintenance = f"{ratio:.2f}% ({relation})"
     command_reduction = comparison["investigation_command_reduction_pct"]
     command_direction = "more" if command_reduction < 0 else "fewer"
+    delta = comparison["correctness_delta"]
+    delta_text = f"{delta:+.2f}"
+    if delta != 0 and delta_text in ("-0.00", "+0.00"):
+        delta_text = f"{delta:+.3g}"
     lines.append(
         "C vs best A/B: "
         f"evidence={comparison['evidence_time_reduction_pct']:.1f}% faster, "
         f"commands={abs(command_reduction):.1f}% {command_direction}, "
-        f"correctness_delta={comparison['correctness_delta']:+.2f}, "
+        f"correctness_delta={delta_text}, "
         f"maintenance={maintenance} of saved time"
     )
     for name, passed in report["checks"].items():
