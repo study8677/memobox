@@ -413,6 +413,7 @@ def test_promote_options_are_independent(
     global_store = JsonMemoBoxStore(tmp_path / "global")
     trace = [{"event": "evidence"}]
     project_store.add_mail(make_mail(1), raw_trace=trace)
+    source_body_before = project_store.mail_path("task-1").read_bytes()
     args = [
         "--store", str(project_store.root), "promote", "task-1",
         "--global-store", str(global_store.root), "--json",
@@ -432,6 +433,8 @@ def test_promote_options_are_independent(
     source = project_store.open_mail("task-1")
     assert source.status == ("archived" if archive_source else "inbox")
     assert payload["archived_source"] is (source.status == "archived")
+    if not archive_source:
+        assert project_store.mail_path("task-1").read_bytes() == source_body_before
 
 
 def test_promote_custom_target_project_and_ordered_tag_deduplication(
