@@ -490,7 +490,6 @@ def test_validate_run_rejects_reuse_that_was_not_opened() -> None:
     ("field", "value", "message"),
     [
         ("investigation_commands", 1.5, "non-negative integer"),
-        ("correctness", float("nan"), "finite"),
         ("unexpected", 1, "unknown unexpected"),
     ],
 )
@@ -959,6 +958,30 @@ def _group_c_run(**overrides: object) -> dict[str, object]:
     }
     run.update(overrides)
     return run
+
+
+@pytest.mark.parametrize(
+    "field", ["correctness", "evidence_seconds", "maintenance_seconds"]
+)
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_validate_run_rejects_non_finite_metrics(field: str, value: float) -> None:
+    with pytest.raises(ValueError, match=f"{field} must be finite"):
+        validate_run(_group_c_run(**{field: value}))
+
+
+@pytest.mark.parametrize(
+    ("correctness", "evidence_seconds", "maintenance_seconds"),
+    [(0.0, 0, 0), (1.0, 1.5, 0.25)],
+)
+def test_validate_run_accepts_finite_metric_boundaries(
+    correctness: float, evidence_seconds: float, maintenance_seconds: float
+) -> None:
+    run = _group_c_run(
+        correctness=correctness,
+        evidence_seconds=evidence_seconds,
+        maintenance_seconds=maintenance_seconds,
+    )
+    assert validate_run(run) == run
 
 
 @pytest.mark.parametrize(
