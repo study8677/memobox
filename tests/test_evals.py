@@ -1147,3 +1147,50 @@ def test_append_run_preserves_prefix_and_adds_one_lf_terminated_record(
         "append-second",
     ]
     assert load_runs(results) == [first, second]
+
+
+@pytest.mark.parametrize("legacy_only", [True, False], ids=["legacy-only", "mixed"])
+def test_append_run_persists_only_modern_memory_ids(
+    tmp_path: Path, legacy_only: bool
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"memory-ids"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    run = _group_c_run(
+        run_id="legacy-C" if legacy_only else "mixed-C",
+        used_memory_ids=["a", "b"],
+        opened_memory_ids=["a", "b", "opened-only"],
+        reused_memory_ids=["a", "b"],
+    )
+    if legacy_only:
+        del run["opened_memory_ids"], run["reused_memory_ids"]
+
+    returned = append_run(results, tasks, run)
+
+    # Read the stored record directly so compatibility handling cannot mask a legacy write.
+    stored = json.loads(results.read_bytes())
+    assert stored == returned
+    assert "used_memory_ids" not in stored
+    assert stored["opened_memory_ids"] == (
+        ["a", "b"] if legacy_only else ["a", "b", "opened-only"]
+    )
+    assert stored["reused_memory_ids"] == ["a", "b"]
+
+
+def test_append_run_rejects_conflicting_memory_ids_without_writing(tmp_path: Path) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"memory-ids"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    append_run(results, tasks, _group_c_run(run_id="existing-C"))
+    before = results.read_bytes()
+    conflicting = _group_c_run(
+        run_id="conflicting-C",
+        opened_memory_ids=["a", "b"],
+        reused_memory_ids=["a"],
+        used_memory_ids=["b"],
+    )
+
+    with pytest.raises(ValueError, match="used_memory_ids must equal reused_memory_ids"):
+        append_run(results, tasks, conflicting)
+
+    assert results.read_bytes() == before
