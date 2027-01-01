@@ -891,3 +891,27 @@ def test_summarizer_cli_distinguishes_valid_and_valid_but_failing_reports(
     captured = capsys.readouterr()
     assert captured.err == ""
     assert (json.loads(captured.out)["passes"] is False) if as_json else ("OVERALL FAIL" in captured.out)
+
+
+NUMERIC_EVAL_FIELDS = (
+    "correctness",
+    "evidence_seconds",
+    "maintenance_seconds",
+    "investigation_commands",
+    "context_units",
+    "stale_memory_misuses",
+)
+
+
+@pytest.mark.parametrize("field", NUMERIC_EVAL_FIELDS)
+@pytest.mark.parametrize("invalid", [True, False], ids=["true", "false"])
+@pytest.mark.parametrize("valid", [0, 1], ids=["zero", "one"])
+def test_validate_run_rejects_booleans_in_numeric_fields(
+    field: str, invalid: bool, valid: int
+) -> None:
+    valid_row = _synthetic_run("run-C", "task-1", "C", **{field: valid})
+    assert validate_run(valid_row)[field] == valid
+
+    invalid_row = _synthetic_run("run-C", "task-1", "C", **{field: invalid})
+    with pytest.raises(ValueError, match=rf"{field} must be a number|{field} must be a non-negative integer"):
+        validate_run(invalid_row)
