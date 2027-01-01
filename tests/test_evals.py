@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from evals import record as record_cli
+from evals import record as record_cli
 from evals.record import append_run
 from evals.summarize import load_runs, load_task_ids, main, summarize, validate_run
 
@@ -1193,4 +1195,198 @@ def test_append_run_rejects_conflicting_memory_ids_without_writing(tmp_path: Pat
     with pytest.raises(ValueError, match="used_memory_ids must equal reused_memory_ids"):
         append_run(results, tasks, conflicting)
 
+    assert results.read_bytes() == before
+
+
+def _recorder_memory_id_argv(
+    results: Path,
+    tasks: Path,
+    run_id: str,
+    opened: list[str],
+    reused: list[str],
+) -> list[str]:
+    argv = [
+        str(results),
+        "--tasks",
+        str(tasks),
+        "--run-id",
+        run_id,
+        "--task-id",
+        "real-task",
+        "--group",
+        "C",
+        "--correctness",
+        "1.0",
+        "--evidence-seconds",
+        "12.5",
+        "--investigation-commands",
+        "2",
+        "--context-units",
+        "300",
+        "--context-unit",
+        "tokens",
+        "--stale-memory-misuses",
+        "0",
+        "--maintenance-seconds",
+        "1.5",
+        "--json",
+    ]
+    for item in opened:
+        argv.extend(["--opened-memory-id", item])
+    for item in reused:
+        argv.extend(["--reused-memory-id", item])
+    return argv
+
+
+def test_recorder_cli_preserves_repeated_memory_id_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    argv = _recorder_memory_id_argv(
+        results, tasks, "memory-order-1", ["z", "b", "a"], ["a", "z"]
+    )
+
+    assert record_cli.main(argv) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    reported = json.loads(captured.out, parse_constant=pytest.fail)
+    assert reported["opened_memory_ids"] == ["z", "b", "a"]
+    assert reported["reused_memory_ids"] == ["a", "z"]
+
+    stored = json.loads(results.read_text(encoding="utf-8").strip())
+    assert stored == reported
+    assert "b" in stored["opened_memory_ids"]
+    assert "b" not in stored["reused_memory_ids"]
+
+
+@pytest.mark.parametrize(
+    ("opened", "reused", "diagnostic"),
+    [
+        (["a", "b"], ["a", "a"], "reused_memory_ids must not contain duplicates"),
+        (["a", "b"], ["z"], "reused_memory_ids must be a subset of opened_memory_ids"),
+    ],
+    ids=["duplicate-reused", "reused-not-opened"],
+)
+def test_recorder_cli_rejects_invalid_reused_ids_without_writing(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    opened: list[str],
+    reused: list[str],
+    diagnostic: str,
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    assert record_cli.main(
+        _recorder_memory_id_argv(results, tasks, "existing-1", ["a"], ["a"])
+    ) == 0
+    capsys.readouterr()
+    before = results.read_bytes()
+
+    assert record_cli.main(
+        _recorder_memory_id_argv(results, tasks, "invalid-1", opened, reused)
+    ) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "reused_memory_ids" in captured.err
+    assert diagnostic in captured.err
+    assert results.read_bytes() == before
+
+
+def _recorder_memory_id_argv(
+    results: Path,
+    tasks: Path,
+    run_id: str,
+    opened: list[str],
+    reused: list[str],
+) -> list[str]:
+    argv = [
+        str(results),
+        "--tasks",
+        str(tasks),
+        "--run-id",
+        run_id,
+        "--task-id",
+        "real-task",
+        "--group",
+        "C",
+        "--correctness",
+        "1.0",
+        "--evidence-seconds",
+        "12.5",
+        "--investigation-commands",
+        "2",
+        "--context-units",
+        "300",
+        "--context-unit",
+        "tokens",
+        "--stale-memory-misuses",
+        "0",
+        "--maintenance-seconds",
+        "1.5",
+        "--json",
+    ]
+    for item in opened:
+        argv.extend(["--opened-memory-id", item])
+    for item in reused:
+        argv.extend(["--reused-memory-id", item])
+    return argv
+
+
+def test_recorder_cli_preserves_repeated_memory_id_order(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    argv = _recorder_memory_id_argv(
+        results, tasks, "memory-order-1", ["z", "b", "a"], ["a", "z"]
+    )
+
+    assert record_cli.main(argv) == 0
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    reported = json.loads(captured.out, parse_constant=pytest.fail)
+    assert reported["opened_memory_ids"] == ["z", "b", "a"]
+    assert reported["reused_memory_ids"] == ["a", "z"]
+
+    stored = json.loads(results.read_text(encoding="utf-8").strip())
+    assert stored == reported
+    assert "b" in stored["opened_memory_ids"]
+    assert "b" not in stored["reused_memory_ids"]
+
+
+@pytest.mark.parametrize(
+    ("opened", "reused", "diagnostic"),
+    [
+        (["a", "b"], ["a", "a"], "reused_memory_ids must not contain duplicates"),
+        (["a", "b"], ["z"], "reused_memory_ids must be a subset of opened_memory_ids"),
+    ],
+    ids=["duplicate-reused", "reused-not-opened"],
+)
+def test_recorder_cli_rejects_invalid_reused_ids_without_writing(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    opened: list[str],
+    reused: list[str],
+    diagnostic: str,
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    assert record_cli.main(
+        _recorder_memory_id_argv(results, tasks, "existing-1", ["a"], ["a"])
+    ) == 0
+    capsys.readouterr()
+    before = results.read_bytes()
+
+    assert record_cli.main(
+        _recorder_memory_id_argv(results, tasks, "invalid-1", opened, reused)
+    ) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "reused_memory_ids" in captured.err
+    assert diagnostic in captured.err
     assert results.read_bytes() == before
