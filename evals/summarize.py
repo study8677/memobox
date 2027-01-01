@@ -308,7 +308,12 @@ def render_text(report: dict[str, Any]) -> str:
         f"maintenance={maintenance} of saved time"
     )
     for name, passed in report["checks"].items():
-        lines.append(f"{'PASS' if passed else 'FAIL'} {name}")
+        detail = (
+            f" (group C stale_memory_misuses={report['groups']['C']['stale_memory_misuses']})"
+            if name == "zero_stale_memory_misuse"
+            else ""
+        )
+        lines.append(f"{'PASS' if passed else 'FAIL'} {name}{detail}")
     lines.append(f"OVERALL {'PASS' if report['passes'] else 'FAIL'}")
     return "\n".join(lines)
 

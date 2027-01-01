@@ -54,6 +54,47 @@ def test_maintenance_percentage_in_cli_reports(
     assert f"maintenance={expected_text} of saved time" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("misuses_by_task", "expected_total", "exit_code"),
+    [
+        ([0, 0, 0, 0, 0], 0, 0),
+        ([0, 0, 1, 0, 0], 1, 1),
+        ([1, 0, 2, 0, 0], 3, 1),
+    ],
+)
+@pytest.mark.parametrize("reverse_order", [False, True])
+def test_stale_memory_misuse_count_in_text_summary(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    misuses_by_task: list[int],
+    expected_total: int,
+    exit_code: int,
+    reverse_order: bool,
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    c_runs = [run for run in runs if run["group"] == "C"]
+    for run, misuses in zip(c_runs, misuses_by_task, strict=True):
+        run["stale_memory_misuses"] = misuses
+    if reverse_order:
+        runs.reverse()
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    assert main([str(results), "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert report["groups"]["C"]["stale_memory_misuses"] == expected_total
+    assert report["checks"]["zero_stale_memory_misuse"] is (expected_total == 0)
+    assert report["passes"] is (exit_code == 0)
+
+    assert main([str(results)]) == exit_code
+    text = capsys.readouterr().out
+    status = "PASS" if expected_total == 0 else "FAIL"
+    assert (
+        f"{status} zero_stale_memory_misuse "
+        f"(group C stale_memory_misuses={expected_total})"
+    ) in text.splitlines()
+
+
 def test_example_results_follow_current_run_schema_required_fields() -> None:
     schema = json.loads((ROOT / "evals" / "run.schema.json").read_text(encoding="utf-8"))
     required = set(schema["required"])
