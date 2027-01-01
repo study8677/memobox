@@ -501,3 +501,38 @@ def test_append_run_rejects_duplicate_history_without_writing(
     with pytest.raises(ValueError, match="duplicate run_id: a"):
         append_run(results, tasks, base | {"run_id": "new-run"})
     assert results.read_bytes() == raw
+
+
+@pytest.mark.parametrize(
+    ("c_correctness", "expected_delta", "passes", "exit_code"),
+    [
+        (0.799, "-0.001", False, 1),
+        (0.800, "+0.00", True, 0),
+        (0.801, "+0.001", True, 0),
+    ],
+)
+def test_small_correctness_delta_visible_in_text_summary(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    c_correctness: float,
+    expected_delta: str,
+    passes: bool,
+    exit_code: int,
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    for run in runs:
+        run["correctness"] = c_correctness if run["group"] == "C" else 0.800
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+
+    assert main([str(results), "--json"]) == exit_code
+    report = json.loads(capsys.readouterr().out, parse_constant=pytest.fail)
+    assert report["comparison"]["correctness_delta"] == pytest.approx(c_correctness - 0.800)
+    assert report["checks"]["correctness_no_regression"] is passes
+    assert report["passes"] is passes
+
+    assert main([str(results)]) == exit_code
+    output = capsys.readouterr().out
+    assert f"correctness_delta={expected_delta}," in output
+    status = "PASS" if passes else "FAIL"
+    assert f"{status} correctness_no_regression" in output.splitlines()
