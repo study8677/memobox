@@ -138,3 +138,18 @@ fail the job on `1`, and stop with the stderr diagnostic on `2`.
 The example data only smoke-tests the reporting pipeline. Product decisions must
 use fresh, real runs. Keep private `.memobox` data local; publish only explicitly
 approved, redacted fixtures.
+
+### Retaining context units with exported JSON
+
+The JSON report stores `median_context_units` as a bare number, while the text
+report also shows the input unit. A single evaluation requires all runs to use
+the same `context_unit`, but two separately exported JSON reports can therefore
+have identical numerical values that mean different things. Save the input
+`context_unit` alongside every JSON export (in evaluation metadata or a separate
+manifest) and compare reports only with compatible units.
+
+For example, two fictional reports both show `"median_context_units": 1800`: one
+was produced from runs with `context_unit: "tokens"` and the other from runs
+with `context_unit: "characters"`. The numbers alone are not comparable, so
+averaging or benchmarking them as if they shared a unit would be misleading. The
+JSON schema, metric calculation, and input unit validation are unchanged.
