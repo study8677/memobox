@@ -60,6 +60,38 @@ def test_command_change_in_cli_reports(
     assert f"commands={expected_text}," in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("context_unit", ["tokens", "characters"])
+def test_text_summary_reports_median_context_usage_and_unit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], context_unit: str
+) -> None:
+    runs = load_runs(ROOT / "evals" / "example-results.jsonl")
+    values = iter([0, 250, 251, 500, 501] * 3)
+    for run in runs:
+        run["context_units"] = next(values)
+        run["context_unit"] = context_unit
+    results = tmp_path / "results.jsonl"
+    extra = []
+    for group in ("A", "B", "C"):
+        extra.append(
+            {
+                **next(run for run in runs if run["group"] == group),
+                "run_id": f"extra-{group}",
+                "task_id": "extra-task",
+                "group": group,
+                "context_units": 250,
+            }
+        )
+    runs.extend(extra)
+    results.write_text("".join(json.dumps(run) + "\n" for run in runs), encoding="utf-8")
+    tasks = tmp_path / "tasks.json"
+    task_ids = sorted(load_task_ids(ROOT / "evals" / "tasks.json") | {"extra-task"})
+    tasks.write_text(json.dumps([{"id": task_id} for task_id in task_ids]), encoding="utf-8")
+
+    assert main([str(results), "--tasks", str(tasks)]) == 0
+    output = capsys.readouterr().out
+    assert f"context=250.5 {context_unit}" in output
+
+
 @pytest.mark.parametrize(
     ("c_seconds", "expected_pct", "expected_text", "exit_code"),
     [(10, None, "N/A", 1), (12, None, "N/A", 1), (5, 10.0, "10.0%", 0)],
