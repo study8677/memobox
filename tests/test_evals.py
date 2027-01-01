@@ -1194,3 +1194,33 @@ def test_append_run_rejects_conflicting_memory_ids_without_writing(tmp_path: Pat
         append_run(results, tasks, conflicting)
 
     assert results.read_bytes() == before
+
+
+
+@pytest.mark.parametrize("contents", ["", "  \n\t\n   \n"], ids=["empty", "whitespace-only"])
+def test_load_runs_rejects_empty_results(tmp_path: Path, contents: str) -> None:
+    results = tmp_path / "results.jsonl"
+    results.write_text(contents, encoding="utf-8")
+    with pytest.raises(ValueError, match="results file contains no runs"):
+        load_runs(results)
+
+
+def test_load_runs_skips_whitespace_lines_and_keeps_order(tmp_path: Path) -> None:
+    first = _synthetic_run("first-run", "task-1", "A", correctness=0.5)
+    second = _synthetic_run("second-run", "task-2", "B", correctness=1.0)
+    results = tmp_path / "results.jsonl"
+    results.write_text(
+        "  \n" + json.dumps(first) + "\n\t\n" + json.dumps(second) + "\n   \n",
+        encoding="utf-8",
+    )
+    assert load_runs(results) == [first, second]
+
+
+def test_load_runs_reports_physical_line_number_after_whitespace(tmp_path: Path) -> None:
+    first = _synthetic_run("first-run", "task-1", "A")
+    results = tmp_path / "results.jsonl"
+    results.write_text(json.dumps(first) + "\n  \n[]\n", encoding="utf-8")
+    with pytest.raises(ValueError) as error:
+        load_runs(results)
+    assert "line 3" in str(error.value)
+    assert "run must be a JSON object" in str(error.value)
