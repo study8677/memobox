@@ -1081,3 +1081,36 @@ def test_validate_run_rejects_malformed_memory_ids(
 
     assert field in str(error.value)
     assert message in str(error.value)
+
+
+@pytest.mark.parametrize("group", ["A", "B"])
+@pytest.mark.parametrize(
+    ("field", "invalid", "message"),
+    [
+        ("maintenance_seconds", 0.5, "maintenance_seconds must be 0"),
+        ("stale_memory_misuses", 1, "stale_memory_misuses must be 0"),
+    ],
+)
+def test_validate_run_rejects_nonzero_baseline_maintenance_and_stale_misuses(
+    group: str, field: str, invalid: float, message: str
+) -> None:
+    zero_row = _synthetic_run(f"baseline-{group}", "task-1", group)
+    assert validate_run(zero_row)[field] == 0
+
+    invalid_row = _synthetic_run(f"baseline-{group}", "task-1", group, **{field: invalid})
+    with pytest.raises(ValueError) as error:
+        validate_run(invalid_row)
+    assert group in str(error.value)
+    assert field in str(error.value)
+    assert message in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("maintenance_seconds", 4.0), ("stale_memory_misuses", 1)],
+)
+def test_validate_run_accepts_nonzero_c_group_maintenance_and_stale_misuses(
+    field: str, value: float
+) -> None:
+    row = _synthetic_run("baseline-C", "task-1", "C", **{field: value})
+    assert validate_run(row)[field] == value
