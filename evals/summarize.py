@@ -300,6 +300,16 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
     }
 
 
+def _format_usage_rate(rate: float) -> str:
+    rounded = f"{rate:.0%}"
+    if 0 < rate < 1:
+        if rounded == "0%":
+            return "<1%"
+        if rounded == "100%":
+            return ">99%"
+    return rounded
+
+
 def render_text(report: dict[str, Any], context_unit: str | None = None) -> str:
     lines = []
     for group in GROUPS:
@@ -314,8 +324,8 @@ def render_text(report: dict[str, Any], context_unit: str | None = None) -> str:
             f"evidence={item['median_evidence_seconds']:.1f}s "
             f"commands={item['median_investigation_commands']:.1f} "
             f"{context_part}"
-            f"opened={item['opened_rate']:.0%} "
-            f"reuse={item['reuse_rate']:.0%}"
+            f"opened={_format_usage_rate(item['opened_rate'])} "
+            f"reuse={_format_usage_rate(item['reuse_rate'])}"
         )
     comparison = report["comparison"]
     # Report floats can round onto a cutoff from either side.

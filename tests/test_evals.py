@@ -832,6 +832,28 @@ def _synthetic_run(run_id: str, task_id: str, group: str, **overrides) -> dict:
     return row
 
 
+@pytest.mark.parametrize(
+    ("used", "expected"), [(0, "0%"), (1, "<1%"), (125, "50%"), (249, ">99%"), (250, "100%")]
+)
+def test_text_usage_rates_distinguish_endpoints(used: int, expected: str) -> None:
+    from evals.summarize import render_text
+
+    tasks = {f"task-{i}" for i in range(250)}
+    rows = [
+        _synthetic_run(
+            f"{task}-{group}", task, group,
+            opened_memory_ids=["memory"] if group == "C" and i < used else [],
+            reused_memory_ids=["memory"] if group == "C" and i < used else [],
+        )
+        for i, task in enumerate(sorted(tasks))
+        for group in ("A", "B", "C")
+    ]
+    report = summarize(rows, tasks)
+    assert report["groups"]["C"]["opened_rate"] == used / 250
+    assert report["groups"]["C"]["reuse_rate"] == used / 250
+    assert f"opened={expected} reuse={expected}" in render_text(report)
+
+
 @pytest.mark.parametrize("reverse_order", [False, True])
 def test_summarize_mixed_legacy_and_modern_memory_rates(reverse_order: bool) -> None:
     tasks = ("legacy", "opened-only", "neither")
