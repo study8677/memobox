@@ -295,6 +295,12 @@ MemoBox exposes a local file protocol, not an orchestration layer. A model with 
 | `memobox verify` | Read-only cross-file integrity check for bodies, index, and traces |
 | `memobox rebuild-index` | Atomically rebuild the derived index from valid `mails/*.json` truth |
 
+### `curate merge` role
+
+Unlike `project`, `workspace` and `team`, the merged record's `role` is not inherited from the first source: `memobox curate merge` defaults `--role` to `memory-curator`, and passing `--role` explicitly overrides it.
+
+With two fictional sources — `task-1` (`role="author"`) and `task-2` (`role="reviewer"`) — both `memobox curate merge task-1 task-2 ...` and `memobox curate merge task-2 task-1 ...` produce a merged record with `role="memory-curator"`. Swapping the source order leaves the default unchanged; adding `--role editor` selects `editor`.
+
 ### `verify` and `rebuild-index` reports
 
 Add `--json` to either command to get the full report:

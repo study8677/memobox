@@ -297,6 +297,12 @@ MemoBox 暴露的是本地文件协议，不是召回编排器。大模型如果
 | `memobox verify` | 只读检查正文、索引和 trace 的跨文件一致性 |
 | `memobox rebuild-index` | 以有效 `mails/*.json` 为真相源原子重建派生索引 |
 
+### `curate merge` 的角色
+
+与 `project`、`workspace`、`team` 不同，合并后记录的 `role` 不取自第一条来源：`memobox curate merge` 的 `--role` 默认为 `memory-curator`，只有显式传入 `--role` 才会覆盖它。
+
+假设有两条虚构来源：`task-1`（`role="author"`）与 `task-2`（`role="reviewer"`）。无论执行 `memobox curate merge task-1 task-2 ...` 还是 `memobox curate merge task-2 task-1 ...`，合并记录的 `role` 都是 `memory-curator`；调换来源顺序不会改变默认值。加上 `--role editor` 时，合并记录的 `role` 才是 `editor`。
+
 ### `verify` 与 `rebuild-index` 的报告
 
 两个命令都可以加 `--json` 输出完整报告：
