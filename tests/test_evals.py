@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import json
 import subprocess
 import sys
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from evals.record import append_run
+from evals.record import append_run, main as record_main
 from evals.summarize import load_runs, load_task_ids, main, summarize, validate_run
 
 
@@ -1462,3 +1463,61 @@ def test_append_run_uniform_existing_context_unit_contract(
         rows = load_runs(results)
         assert [row["run_id"] for row in rows] == ["existing-1", "incoming-1"]
         assert {row["context_unit"] for row in rows} == {existing_unit}
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
+def test_summary_custom_task_encoding(tmp_path: Path, encoding: str) -> None:
+    task_id = "task-\ufeffone"
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text(json.dumps([{"id": task_id}], ensure_ascii=False), encoding=encoding)
+    rows = [
+        _synthetic_run(group, task_id, group, evidence_seconds=40, investigation_commands=8)
+        for group in ("A", "B")
+    ]
+    rows.append(_synthetic_run("C", task_id, "C", evidence_seconds=20, investigation_commands=4))
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+    assert main([str(results), "--tasks", str(tasks)]) == 0
+
+
+@pytest.mark.parametrize(
+    ("case", "ok"),
+    [
+        ("plain", True),
+        ("single-bom", True),
+        ("double-bom", False),
+        ("malformed-json", False),
+        ("invalid-utf8", False),
+        ("duplicate-id", False),
+    ],
+)
+def test_recorder_custom_task_encoding(tmp_path: Path, case: str, ok: bool) -> None:
+    task_id = "task-\ufeffone"
+    tasks = tmp_path / "tasks.json"
+    entry = {"id": task_id}
+    payload = json.dumps([entry], ensure_ascii=False).encode("utf-8")
+    contents = {
+        "plain": payload,
+        "single-bom": codecs.BOM_UTF8 + payload,
+        "double-bom": codecs.BOM_UTF8 * 2 + payload,
+        "malformed-json": payload[:-1],
+        "invalid-utf8": payload.replace(b"task", b"\xff"),
+        "duplicate-id": json.dumps([entry, entry]).encode("utf-8"),
+    }
+    tasks.write_bytes(contents[case])
+    results = tmp_path / "results.jsonl"
+    original = (json.dumps(_synthetic_run("existing", task_id, "B")) + "\n").encode("utf-8")
+    results.write_bytes(original)
+    status = record_main([
+        str(results), "--tasks", str(tasks), "--run-id", "new", "--task-id", task_id,
+        "--group", "A", "--correctness", "1", "--evidence-seconds", "1",
+        "--investigation-commands", "1", "--context-units", "1", "--context-unit", "tokens",
+        "--stale-memory-misuses", "0", "--maintenance-seconds", "0",
+    ])
+    if ok:
+        assert status == 0
+        assert [row["task_id"] for row in load_runs(results)] == [task_id, task_id]
+    else:
+        assert status == 2
+        assert results.read_bytes() == original
