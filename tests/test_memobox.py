@@ -434,6 +434,65 @@ def test_promote_options_are_independent(
     assert payload["archived_source"] is (source.status == "archived")
 
 
+def test_promote_rejects_invalid_raw_trace_without_partial_writes_or_archival(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project_store = JsonMemoBoxStore(tmp_path / "project")
+    global_store = JsonMemoBoxStore(tmp_path / "global")
+    project_store.add_mail(
+        make_mail(1, subject="Bad trace source"),
+        raw_trace=[{"event": "before-bad-line"}],
+    )
+    project_store.add_mail(
+        make_mail(2, subject="Valid trace source"),
+        raw_trace=[{"event": "valid-only"}],
+    )
+    project_store.trace_path("task-1").write_text(
+        '{"event": "ok"}\n"not-an-object"\n',
+        encoding="utf-8",
+    )
+    source_mail_before = project_store.mail_path("task-1").read_bytes()
+    source_index_before = (project_store.root / "index.json").read_bytes()
+
+    assert main([
+        "--store", str(project_store.root),
+        "promote", "task-1",
+        "--global-store", str(global_store.root),
+        "--with-raw",
+        "--archive-source",
+        "--json",
+    ]) == 1
+    assert "JSON object" in capsys.readouterr().err
+    assert project_store.mail_path("task-1").read_bytes() == source_mail_before
+    assert (project_store.root / "index.json").read_bytes() == source_index_before
+    assert project_store.open_mail("task-1").status == "inbox"
+    assert not list((global_store.root / "mails").glob("*.json"))
+    assert not list((global_store.root / "traces").glob("*.jsonl"))
+
+    assert main([
+        "--store", str(project_store.root),
+        "promote", "task-1",
+        "--global-store", str(global_store.root),
+        "--archive-source",
+        "--json",
+    ]) == 0
+    without_raw = json.loads(capsys.readouterr().out)
+    assert project_store.open_mail("task-1").status == "archived"
+    assert not global_store.trace_path(without_raw["promoted_id"]).exists()
+    assert global_store.open_mail(without_raw["promoted_id"]).subject == "Bad trace source"
+
+    assert main([
+        "--store", str(project_store.root),
+        "promote", "task-2",
+        "--global-store", str(global_store.root),
+        "--with-raw",
+        "--json",
+    ]) == 0
+    valid_raw = json.loads(capsys.readouterr().out)
+    assert project_store.open_mail("task-2").status == "inbox"
+    assert global_store.open_raw_trace(valid_raw["promoted_id"]) == [{"event": "valid-only"}]
+
+
 def test_curate_duplicates_and_merge(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     store = JsonMemoBoxStore(tmp_path / "project")
     store.add_mail(make_mail(1, subject="Duplicate memory", tags=["one"], decisions=["A"]))
