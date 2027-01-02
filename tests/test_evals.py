@@ -1465,6 +1465,36 @@ def test_append_run_uniform_existing_context_unit_contract(
         assert {row["context_unit"] for row in rows} == {existing_unit}
 
 
+@pytest.mark.parametrize("cli", ["summarize", "record"])
+@pytest.mark.parametrize("output_args", [[], ["--json"]])
+def test_malformed_custom_task_diagnostic(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], cli: str, output_args: list[str]
+) -> None:
+    tasks = tmp_path / "custom-tasks.json"
+    tasks.write_text('[\n  {"id": "one"},\n  ?\n]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    original = (json.dumps(_synthetic_run("existing", "one", "B")) + "\n").encode()
+    results.write_bytes(original)
+    args = [str(results), "--tasks", str(tasks), *output_args]
+    if cli == "record":
+        status = record_main([
+            *args, "--run-id", "new", "--task-id", "one", "--group", "A",
+            "--correctness", "1", "--evidence-seconds", "1", "--investigation-commands", "1",
+            "--context-units", "1", "--context-unit", "tokens",
+            "--stale-memory-misuses", "0", "--maintenance-seconds", "0",
+        ])
+    else:
+        status = main(args)
+
+    captured = capsys.readouterr()
+    assert status == 2
+    assert captured.out == ""
+    assert results.read_bytes() == original
+    assert tasks.name in captured.err
+    assert "line 3 column 3" in captured.err
+    assert "Expecting value" in captured.err
+
+
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
 def test_summary_custom_task_encoding(tmp_path: Path, encoding: str) -> None:
     task_id = "task-\ufeffone"

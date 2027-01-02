@@ -197,7 +197,10 @@ def _median_seconds(rows: list[dict[str, Any]], key: str) -> Decimal:
 
 
 def load_task_ids(path: Path) -> set[str]:
-    values = json.loads(path.read_text(encoding="utf-8-sig"))
+    try:
+        values = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as exc:
+        raise json.JSONDecodeError(f"{path}: {exc.msg}", exc.doc, exc.pos) from exc
     if not isinstance(values, list):
         raise ValueError("tasks file must contain a JSON array")
     task_ids: set[str] = set()
