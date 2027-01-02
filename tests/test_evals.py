@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from evals.record import append_run, main as record_main
-from evals.summarize import load_runs, load_task_ids, main, summarize, validate_run
+from evals.summarize import load_runs, load_task_ids, main, render_text, summarize, validate_run
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -387,6 +387,65 @@ def test_append_run_records_opened_and_reused_ids(tmp_path: Path) -> None:
     append_run(results, tasks, run)
 
     assert load_runs(results) == [run]
+
+
+def _command_case(baseline_commands: int, c_commands: int) -> dict[str, object]:
+    """One paired task whose groups differ only in their command counts."""
+
+    runs: list[dict[str, object]] = []
+    for group, commands, seconds, maintenance in (
+        ("A", baseline_commands, 100.0, 0.0),
+        ("B", baseline_commands, 120.0, 0.0),
+        ("C", c_commands, 75.0, 0.0),
+    ):
+        runs.append(
+            {
+                "run_id": f"task-{group}-1",
+                "task_id": "task",
+                "group": group,
+                "correctness": 1.0,
+                "evidence_seconds": seconds,
+                "investigation_commands": commands,
+                "context_units": 100,
+                "context_unit": "tokens",
+                "stale_memory_misuses": 0,
+                "maintenance_seconds": maintenance,
+                "opened_memory_ids": [] if group in ("A", "B") else ["mem-1"],
+                "reused_memory_ids": [],
+            }
+        )
+    return summarize(runs, {"task"})
+
+
+@pytest.mark.parametrize(
+    ("baseline_commands", "c_commands", "shown", "passed", "reduction"),
+    [
+        # 29.95% rounds to 30.0% in the one-decimal text, and the check fails
+        (207, 145, "commands=29.95% (<30%) fewer", False, 29.951690821256042),
+        # exactly 30%
+        (200, 140, "commands=30.00% (>=30%) fewer", True, 30.0),
+        # 30.05% also rounds to 30.0%, and the check passes
+        (203, 142, "commands=30.05% (>=30%) fewer", True, 30.049261083743842),
+        # away from the boundary the text stays as it was
+        (200, 100, "commands=50.0% fewer", True, 50.0),
+    ],
+)
+def test_command_reduction_text_says_which_side_of_the_30pct_cutoff(
+    baseline_commands: int,
+    c_commands: int,
+    shown: str,
+    passed: bool,
+    reduction: float,
+) -> None:
+    report = _command_case(baseline_commands, c_commands)
+    text = render_text(report, "tokens")
+
+    assert report["comparison"]["investigation_command_reduction_pct"] == pytest.approx(reduction)
+    assert shown in text
+    assert f"{'PASS' if passed else 'FAIL'} investigation_command_reduction_at_least_30pct" in text
+    # the qualifier is text only: the JSON report keeps the raw value
+    assert "(<30%)" not in json.dumps(report)
+    assert "(>=30%)" not in json.dumps(report)
 
 
 def test_append_run_rejects_unknown_task_without_writing(tmp_path: Path) -> None:

@@ -380,10 +380,16 @@ def render_text(report: dict[str, Any], context_unit: str | None = None) -> str:
         evidence = f"{evidence_reduction:.2f}% ({relation})"
     command_reduction = comparison["investigation_command_reduction_pct"]
     command_direction = "more" if command_reduction < 0 else "fewer"
+    command_share = f"{abs(command_reduction):.1f}%"
+    # The check compares the raw value with 30%, so a reduction that prints as
+    # 30.0% has to say which side of the threshold it is on.
+    if command_direction == "fewer" and command_share == "30.0%":
+        relation = ">=30%" if command_reduction >= 30 else "<30%"
+        command_share = f"{abs(command_reduction):.2f}% ({relation})"
     lines.append(
         "C vs best A/B: "
         f"evidence={evidence} faster, "
-        f"commands={abs(command_reduction):.1f}% {command_direction}, "
+        f"commands={command_share} {command_direction}, "
         f"correctness_delta={comparison['correctness_delta']:+.2f}, "
         f"maintenance={maintenance} of saved time"
     )
