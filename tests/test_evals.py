@@ -1149,6 +1149,11 @@ def test_validate_run_accepts_finite_metric_boundaries(
     [
         ({}, [], []),
         (
+            {"opened_memory_ids": ["a", "A"], "reused_memory_ids": ["A", "a"]},
+            ["a", "A"],
+            ["A", "a"],
+        ),
+        (
             {"opened_memory_ids": ["mem-1", "mem-2"], "reused_memory_ids": ["mem-2"]},
             ["mem-1", "mem-2"],
             ["mem-2"],
@@ -1180,6 +1185,31 @@ def test_validate_run_accepts_distinct_memory_ids(
 
     assert normalized["opened_memory_ids"] == opened
     assert normalized["reused_memory_ids"] == reused
+
+
+@pytest.mark.parametrize(
+    "field", ["opened_memory_ids", "reused_memory_ids", "used_memory_ids"]
+)
+@pytest.mark.parametrize(
+    ("ids", "first", "repeat"),
+    [(["a", "a"], 1, 2), (["a", "A", "a"], 1, 3), (["a", "b", "b", "a"], 2, 3)],
+)
+def test_validate_run_reports_duplicate_memory_id_positions(
+    field: str, ids: list[str], first: int, repeat: int
+) -> None:
+    run = _group_c_run(**{field: ids})
+    if field == "reused_memory_ids":
+        run["opened_memory_ids"] = list(dict.fromkeys(ids))
+    elif field == "used_memory_ids":
+        del run["opened_memory_ids"], run["reused_memory_ids"]
+
+    with pytest.raises(ValueError) as error:
+        validate_run(run, location="runs.jsonl:7")
+
+    assert str(error.value) == (
+        f"runs.jsonl:7: {field} must not contain duplicates "
+        f"(positions {first} and {repeat})"
+    )
 
 
 def test_validate_run_reads_legacy_used_ids_as_opened_and_reused() -> None:
@@ -1225,7 +1255,7 @@ def test_validate_run_reads_legacy_used_ids_as_opened_and_reused() -> None:
             "must not contain duplicates",
         ),
         (
-            {"opened_memory_ids": ["mem-1", "   "]},
+            {"opened_memory_ids": ["mem-1", "mem-1", "   "]},
             "opened_memory_ids item",
             "non-empty string",
         ),
@@ -1235,7 +1265,7 @@ def test_validate_run_reads_legacy_used_ids_as_opened_and_reused() -> None:
             "non-empty string",
         ),
         (
-            {"opened_memory_ids": ["mem-1", 7]},
+            {"opened_memory_ids": ["mem-1", "mem-1", 7]},
             "opened_memory_ids item",
             "non-empty string",
         ),

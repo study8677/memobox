@@ -81,8 +81,14 @@ def _memory_ids(value: Any, field: str, location: str) -> list[str]:
         raise ValueError(f"{location}: {field} must be an array")
     for item in value:
         _require_non_empty_string(item, f"{field} item", location)
-    if len(set(value)) != len(value):
-        raise ValueError(f"{location}: {field} must not contain duplicates")
+    positions: dict[str, int] = {}
+    for index, item in enumerate(value, 1):
+        if item in positions:
+            raise ValueError(
+                f"{location}: {field} must not contain duplicates "
+                f"(positions {positions[item]} and {index})"
+            )
+        positions[item] = index
     return list(value)
 
 
