@@ -1467,13 +1467,20 @@ def test_append_run_uniform_existing_context_unit_contract(
 
 @pytest.mark.parametrize("cli", ["summarize", "record"])
 @pytest.mark.parametrize("output_args", [[], ["--json"]])
-def test_malformed_custom_task_diagnostic(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], cli: str, output_args: list[str]
+@pytest.mark.parametrize("case", ["task-json", "task-utf8", "results-utf8"])
+def test_evaluation_input_diagnostic(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], cli: str, output_args: list[str], case: str
 ) -> None:
     tasks = tmp_path / "custom-tasks.json"
-    tasks.write_text('[\n  {"id": "one"},\n  ?\n]', encoding="utf-8")
     results = tmp_path / "results.jsonl"
     original = (json.dumps(_synthetic_run("existing", "one", "B")) + "\n").encode()
+    if case == "task-json":
+        tasks.write_text('[\n  {"id": "one"},\n  ?\n]', encoding="utf-8")
+    elif case == "task-utf8":
+        tasks.write_bytes(b'[{"id": "one\xff"}]')
+    else:
+        tasks.write_bytes(b'[{"id": "one"}]')
+        original = original.replace(b"existing", b"existing\xff")
     results.write_bytes(original)
     args = [str(results), "--tasks", str(tasks), *output_args]
     if cli == "record":
@@ -1490,9 +1497,13 @@ def test_malformed_custom_task_diagnostic(
     assert status == 2
     assert captured.out == ""
     assert results.read_bytes() == original
-    assert tasks.name in captured.err
-    assert "line 3 column 3" in captured.err
-    assert "Expecting value" in captured.err
+    failed_input = results if case == "results-utf8" else tasks
+    assert failed_input.name in captured.err
+    if case == "task-json":
+        assert "line 3 column 3" in captured.err
+        assert "Expecting value" in captured.err
+    else:
+        assert "invalid start byte" in captured.err
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])

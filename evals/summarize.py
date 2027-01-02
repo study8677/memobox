@@ -175,9 +175,16 @@ def validate_run(value: Any, *, location: str = "run") -> dict[str, Any]:
     return normalized
 
 
+def _read_input(path: Path, *, encoding: str) -> str:
+    try:
+        return path.read_text(encoding=encoding)
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{path}: {exc}") from exc
+
+
 def load_runs(path: Path) -> list[dict[str, Any]]:
     runs: list[dict[str, Any]] = []
-    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for line_number, line in enumerate(_read_input(path, encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
         value = json.loads(line)
@@ -198,7 +205,7 @@ def _median_seconds(rows: list[dict[str, Any]], key: str) -> Decimal:
 
 def load_task_ids(path: Path) -> set[str]:
     try:
-        values = json.loads(path.read_text(encoding="utf-8-sig"))
+        values = json.loads(_read_input(path, encoding="utf-8-sig"))
     except json.JSONDecodeError as exc:
         raise json.JSONDecodeError(f"{path}: {exc.msg}", exc.doc, exc.pos) from exc
     if not isinstance(values, list):
