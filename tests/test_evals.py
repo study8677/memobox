@@ -871,6 +871,47 @@ def _synthetic_run(run_id: str, task_id: str, group: str, **overrides) -> dict:
     return row
 
 
+@pytest.mark.parametrize("reason", ["unknown", "missing"])
+@pytest.mark.parametrize(
+    ("ids", "display"),
+    [
+        (["alpha, beta"], "'alpha, beta'"),
+        (["beta", "alpha"], "alpha, beta"),
+        (["alpha", "Alpha"], "Alpha, alpha"),
+        ([" leading", "trailing "], "' leading', 'trailing '"),
+        (["two\nlines", "one\ttab"], r"'one\ttab', 'two\nlines'"),
+        (["'alpha, beta'"], '"\'alpha, beta\'"'),
+    ],
+)
+def test_task_id_diagnostics(reason: str, ids: list[str], display: str) -> None:
+    observed = ids if reason == "unknown" else ["known"]
+    expected = {"known"} if reason == "unknown" else {"known", *ids}
+    rows = [_synthetic_run(str(i), task, "A") for i, task in enumerate(observed)]
+    with pytest.raises(ValueError) as error:
+        summarize(rows, expected)
+    assert str(error.value) == f"{reason} task ids: {display}"
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_task_id_diagnostics_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], as_json: bool
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"known"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    row = _synthetic_run("run", "alpha, beta", "A")
+    original = (json.dumps(row) + "\n").encode("utf-8")
+    results.write_bytes(original)
+    args = [str(results), "--tasks", str(tasks)]
+    if as_json:
+        args.append("--json")
+    assert main(args) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "error: unknown task ids: 'alpha, beta'\n"
+    assert results.read_bytes() == original
+
+
 @pytest.mark.parametrize(
     ("used", "expected"), [(0, "0%"), (1, "<1%"), (125, "50%"), (249, ">99%"), (250, "100%")]
 )

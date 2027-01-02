@@ -227,6 +227,19 @@ def load_task_ids(path: Path) -> set[str]:
     return set(positions)
 
 
+def _format_task_ids(task_ids: set[str]) -> str:
+    def display(task_id: str) -> str:
+        if (
+            task_id != task_id.strip()
+            or not task_id.isprintable()
+            or any(char in task_id for char in ",\"'\\")
+        ):
+            return repr(task_id)
+        return task_id
+
+    return ", ".join(display(task_id) for task_id in sorted(task_ids))
+
+
 def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[str, Any]:
     by_group: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_task: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(
@@ -247,9 +260,9 @@ def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[s
     unknown_tasks = observed_task_ids - expected_task_ids
     missing_tasks = expected_task_ids - observed_task_ids
     if unknown_tasks:
-        raise ValueError(f"unknown task ids: {', '.join(sorted(unknown_tasks))}")
+        raise ValueError(f"unknown task ids: {_format_task_ids(unknown_tasks)}")
     if missing_tasks:
-        raise ValueError(f"missing task ids: {', '.join(sorted(missing_tasks))}")
+        raise ValueError(f"missing task ids: {_format_task_ids(missing_tasks)}")
     if len(context_units) != 1:
         raise ValueError("all runs must use the same context_unit")
     for task_id, task_groups in sorted(by_task.items()):
