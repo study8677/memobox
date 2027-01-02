@@ -1096,6 +1096,39 @@ def test_validate_run_rejects_non_finite_metrics(field: str, value: float) -> No
 
 
 @pytest.mark.parametrize(
+    "field",
+    [
+        "correctness",
+        "evidence_seconds",
+        "maintenance_seconds",
+        "investigation_commands",
+        "context_units",
+    ],
+)
+def test_validate_run_rejects_metrics_too_large_for_float(field: str) -> None:
+    with pytest.raises(ValueError, match=f"run: {field} must be finite"):
+        validate_run(_group_c_run(**{field: 10**400}))
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_summarizer_reports_oversized_integer_as_input_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], as_json: bool
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"memory-ids"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    row = _group_c_run(evidence_seconds=10**400)
+    results.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    argv = [str(results), "--tasks", str(tasks)]
+    if as_json:
+        argv.append("--json")
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "error: line 1: evidence_seconds must be finite" in captured.err
+
+
+@pytest.mark.parametrize(
     ("correctness", "evidence_seconds", "maintenance_seconds"),
     [(0.0, 0, 0), (1.0, 1.5, 0.25)],
 )

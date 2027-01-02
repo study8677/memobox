@@ -41,6 +41,16 @@ def _require_non_empty_string(value: Any, field: str, location: str) -> None:
         raise ValueError(f"{location}: {field} must be a non-empty string")
 
 
+def _finite_float(value: int | float, field: str, location: str) -> float:
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{location}: {field} must be finite") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"{location}: {field} must be finite")
+    return number
+
+
 def _require_number(
     value: Any,
     field: str,
@@ -51,9 +61,8 @@ def _require_number(
 ) -> None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{location}: {field} must be a number")
-    if not math.isfinite(float(value)):
-        raise ValueError(f"{location}: {field} must be finite")
-    if float(value) < minimum or (maximum is not None and float(value) > maximum):
+    number = _finite_float(value, field, location)
+    if number < minimum or (maximum is not None and number > maximum):
         bounds = (
             f"between {minimum:g} and {maximum:g}"
             if maximum is not None
@@ -103,12 +112,12 @@ def validate_run(value: Any, *, location: str = "run") -> dict[str, Any]:
     )
     for field in ("evidence_seconds", "maintenance_seconds"):
         _require_number(normalized[field], field, location, minimum=0)
-    for field in (
-        "investigation_commands",
-        "context_units",
-        "stale_memory_misuses",
-    ):
+    for field in ("investigation_commands", "context_units"):
         _require_non_negative_integer(normalized[field], field, location)
+        _finite_float(normalized[field], field, location)
+    _require_non_negative_integer(
+        normalized["stale_memory_misuses"], "stale_memory_misuses", location
+    )
     if "notes" in normalized and not isinstance(normalized["notes"], str):
         raise ValueError(f"{location}: notes must be a string")
 
