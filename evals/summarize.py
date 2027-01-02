@@ -210,6 +210,8 @@ def load_task_ids(path: Path) -> set[str]:
         raise json.JSONDecodeError(f"{path}: {exc.msg}", exc.doc, exc.pos) from exc
     if not isinstance(values, list):
         raise ValueError("tasks file must contain a JSON array")
+    if not values:
+        raise ValueError(f"{path}: tasks file contains an empty list")
     task_ids: set[str] = set()
     for index, value in enumerate(values, 1):
         if not isinstance(value, dict):

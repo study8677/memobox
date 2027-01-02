@@ -1467,7 +1467,11 @@ def test_append_run_uniform_existing_context_unit_contract(
 
 @pytest.mark.parametrize("cli", ["summarize", "record"])
 @pytest.mark.parametrize("output_args", [[], ["--json"]])
-@pytest.mark.parametrize("case", ["task-json", "task-utf8", "results-utf8"])
+@pytest.mark.parametrize(
+    "case",
+    ["task-json", "task-utf8", "results-utf8", "empty-tasks", "empty-bom-tasks",
+     "unknown-task", "duplicate-task"],
+)
 def test_evaluation_input_diagnostic(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], cli: str, output_args: list[str], case: str
 ) -> None:
@@ -1478,6 +1482,14 @@ def test_evaluation_input_diagnostic(
         tasks.write_text('[\n  {"id": "one"},\n  ?\n]', encoding="utf-8")
     elif case == "task-utf8":
         tasks.write_bytes(b'[{"id": "one\xff"}]')
+    elif case == "empty-tasks":
+        tasks.write_bytes(b"[]")
+    elif case == "empty-bom-tasks":
+        tasks.write_bytes(codecs.BOM_UTF8 + b"[]")
+    elif case == "unknown-task":
+        tasks.write_bytes(b'[{"id": "other"}]')
+    elif case == "duplicate-task":
+        tasks.write_bytes(b'[{"id": "one"}, {"id": "one"}]')
     else:
         tasks.write_bytes(b'[{"id": "one"}]')
         original = original.replace(b"existing", b"existing\xff")
@@ -1497,9 +1509,18 @@ def test_evaluation_input_diagnostic(
     assert status == 2
     assert captured.out == ""
     assert results.read_bytes() == original
+    if case == "unknown-task":
+        expected = "unknown task_id: one" if cli == "record" else "unknown task ids: one"
+        assert captured.err.strip() == f"error: {expected}"
+        return
+    if case == "duplicate-task":
+        assert captured.err.strip() == "error: duplicate task id: one"
+        return
     failed_input = results if case == "results-utf8" else tasks
     assert failed_input.name in captured.err
-    if case == "task-json":
+    if case in ("empty-tasks", "empty-bom-tasks"):
+        assert "tasks file contains an empty list" in captured.err
+    elif case == "task-json":
         assert "line 3 column 3" in captured.err
         assert "Expecting value" in captured.err
     else:
