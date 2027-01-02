@@ -212,18 +212,19 @@ def load_task_ids(path: Path) -> set[str]:
         raise ValueError("tasks file must contain a JSON array")
     if not values:
         raise ValueError(f"{path}: tasks file contains an empty list")
-    task_ids: set[str] = set()
+    positions: dict[str, int] = {}
     for index, value in enumerate(values, 1):
         if not isinstance(value, dict):
             raise ValueError(f"task {index} must be a JSON object")
         task_id = value.get("id")
         _require_non_empty_string(task_id, "id", f"task {index}")
-        if task_id in task_ids:
-            raise ValueError(f"duplicate task id: {task_id}")
-        task_ids.add(task_id)
-    if len(task_ids) != len(values):
-        raise ValueError("every task must have one unique non-empty id")
-    return task_ids
+        if task_id in positions:
+            raise ValueError(
+                f"{path}: duplicate task id: {task_id} "
+                f"(positions {positions[task_id]} and {index})"
+            )
+        positions[task_id] = index
+    return set(positions)
 
 
 def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[str, Any]:

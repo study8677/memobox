@@ -1470,7 +1470,7 @@ def test_append_run_uniform_existing_context_unit_contract(
 @pytest.mark.parametrize(
     "case",
     ["task-json", "task-utf8", "results-utf8", "empty-tasks", "empty-bom-tasks",
-     "unknown-task", "duplicate-task"],
+     "unknown-task", "duplicate-task", "separated-duplicate-task"],
 )
 def test_evaluation_input_diagnostic(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], cli: str, output_args: list[str], case: str
@@ -1490,6 +1490,8 @@ def test_evaluation_input_diagnostic(
         tasks.write_bytes(b'[{"id": "other"}]')
     elif case == "duplicate-task":
         tasks.write_bytes(b'[{"id": "one"}, {"id": "one"}]')
+    elif case == "separated-duplicate-task":
+        tasks.write_bytes(b'[{"id": "one"}, {"id": "ONE"}, {"id": "one"}]')
     else:
         tasks.write_bytes(b'[{"id": "one"}]')
         original = original.replace(b"existing", b"existing\xff")
@@ -1513,12 +1515,12 @@ def test_evaluation_input_diagnostic(
         expected = "unknown task_id: one" if cli == "record" else "unknown task ids: one"
         assert captured.err.strip() == f"error: {expected}"
         return
-    if case == "duplicate-task":
-        assert captured.err.strip() == "error: duplicate task id: one"
-        return
     failed_input = results if case == "results-utf8" else tasks
     assert failed_input.name in captured.err
-    if case in ("empty-tasks", "empty-bom-tasks"):
+    if case in ("duplicate-task", "separated-duplicate-task"):
+        second = 2 if case == "duplicate-task" else 3
+        assert f"duplicate task id: one (positions 1 and {second})" in captured.err
+    elif case in ("empty-tasks", "empty-bom-tasks"):
         assert "tasks file contains an empty list" in captured.err
     elif case == "task-json":
         assert "line 3 column 3" in captured.err
