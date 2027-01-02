@@ -459,6 +459,8 @@ For a fictional example, `task-1` has decisions `A, B, A`, next actions `X, X`, 
 
 Unlike the first-source scope fields (`project`, `workspace`, and `team`), `curate merge` sets `importance` to the highest source rank and `confidence` to the lowest source value regardless of source order, and preserves `0.0` confidence rather than treating it as missing (covered by the `#39`/`#41` regression tests). For example, merging fictional sources with `critical`/`0.92`, `low`/`0.0`, and `high`/`0.67` in any order produces `critical`/`0.0`.
 
+Similarly, the merged record's `role` comes from `--role` rather than the first source, and defaults to `memory-curator`. For example, when merging fictional sources with roles `author` and `reviewer`, swapping their order still produces `memory-curator` unless you pass an explicit override such as `--role editor`, which sets the merged role to `editor`.
+
 The optional `--valid-until` sets a review date for the merged memory. Use an ISO 8601 date or a datetime with a time zone. If you omit it, the merged memory has no deadline, even if its sources do. The date does not change access or status or schedule a review.
 
 **Tag and participant order after a merge**

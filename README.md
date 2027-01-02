@@ -461,6 +461,8 @@ memobox --store .memobox status <id> pinned
 
 与沿用第一条来源记忆的范围字段（`project`、`workspace` 和 `team`）不同，`curate merge` 会取来源记忆中最高的 `importance` 等级和最低的 `confidence` 值，且不受来源顺序影响，并将 `0.0` 置信度保留为零值而非视作缺失（已有 `#39`/`#41` 回归测试覆盖）。例如，按任意顺序合并虚构示例 `critical`/`0.92`、`low`/`0.0` 和 `high`/`0.67`，结果始终为 `critical`/`0.0`。
 
+同样，合并后记录的 `role` 取自 `--role` 参数，而不是第一条来源记忆，默认值为 `memory-curator`。例如，合并角色分别为 `author` 和 `reviewer` 的虚构来源时，调换两者顺序仍会得到 `memory-curator`；只有显式传入如 `--role editor` 时，合并后的角色才会设为 `editor`。
+
 可选参数 `--valid-until` 用于设置合并后记忆的复查日期。可填写 ISO 8601 日期或带时区的日期时间。省略时，即使来源记忆有复查日期，合并后的记忆也不会继承。该日期不会更改访问权限或状态，也不会自动安排复查。
 
 **合并后的标签和参与者顺序**
