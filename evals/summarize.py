@@ -209,15 +209,15 @@ def load_task_ids(path: Path) -> set[str]:
     except json.JSONDecodeError as exc:
         raise json.JSONDecodeError(f"{path}: {exc.msg}", exc.doc, exc.pos) from exc
     if not isinstance(values, list):
-        raise ValueError("tasks file must contain a JSON array")
+        raise ValueError(f"{path}: tasks file must contain a JSON array")
     if not values:
         raise ValueError(f"{path}: tasks file contains an empty list")
     positions: dict[str, int] = {}
     for index, value in enumerate(values, 1):
         if not isinstance(value, dict):
-            raise ValueError(f"task {index} must be a JSON object")
+            raise ValueError(f"{path}: task {index} must be a JSON object")
         task_id = value.get("id")
-        _require_non_empty_string(task_id, "id", f"task {index}")
+        _require_non_empty_string(task_id, "id", f"{path}: task {index}")
         if task_id in positions:
             raise ValueError(
                 f"{path}: duplicate task id: {task_id} "

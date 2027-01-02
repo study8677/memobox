@@ -1470,7 +1470,8 @@ def test_append_run_uniform_existing_context_unit_contract(
 @pytest.mark.parametrize(
     "case",
     ["task-json", "task-utf8", "results-utf8", "empty-tasks", "empty-bom-tasks",
-     "unknown-task", "duplicate-task", "separated-duplicate-task"],
+     "unknown-task", "duplicate-task", "separated-duplicate-task",
+     "non-array", "non-object", "missing-id", "blank-id"],
 )
 def test_evaluation_input_diagnostic(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], cli: str, output_args: list[str], case: str
@@ -1482,6 +1483,14 @@ def test_evaluation_input_diagnostic(
         tasks.write_text('[\n  {"id": "one"},\n  ?\n]', encoding="utf-8")
     elif case == "task-utf8":
         tasks.write_bytes(b'[{"id": "one\xff"}]')
+    elif case == "non-array":
+        tasks.write_bytes(b'{"id": "one"}')
+    elif case == "non-object":
+        tasks.write_bytes(b'[{"id": "one"}, null]')
+    elif case == "missing-id":
+        tasks.write_bytes(b'[{"id": "one"}, {}]')
+    elif case == "blank-id":
+        tasks.write_bytes(b'[{"id": "one"}, {"id": "   "}]')
     elif case == "empty-tasks":
         tasks.write_bytes(b"[]")
     elif case == "empty-bom-tasks":
@@ -1520,6 +1529,12 @@ def test_evaluation_input_diagnostic(
     if case in ("duplicate-task", "separated-duplicate-task"):
         second = 2 if case == "duplicate-task" else 3
         assert f"duplicate task id: one (positions 1 and {second})" in captured.err
+    elif case == "non-array":
+        assert "tasks file must contain a JSON array" in captured.err
+    elif case == "non-object":
+        assert "task 2 must be a JSON object" in captured.err
+    elif case in ("missing-id", "blank-id"):
+        assert "task 2: id must be a non-empty string" in captured.err
     elif case in ("empty-tasks", "empty-bom-tasks"):
         assert "tasks file contains an empty list" in captured.err
     elif case == "task-json":
