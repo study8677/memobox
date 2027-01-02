@@ -9,7 +9,15 @@ from pathlib import Path
 import pytest
 
 from evals.record import append_run, main as record_main
-from evals.summarize import load_runs, load_task_ids, main, render_text, summarize, validate_run
+from evals.summarize import (
+    load_runs,
+    load_runs_with_lines,
+    load_task_ids,
+    main,
+    render_text,
+    summarize,
+    validate_run,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -845,6 +853,120 @@ def test_append_run_rejects_duplicate_history_without_writing(
     with pytest.raises(ValueError, match="duplicate run_id: a"):
         append_run(results, tasks, base | {"run_id": "new-run"})
     assert results.read_bytes() == raw
+
+
+def _duplicate_history(tmp_path: Path, rows: list[dict[str, object]]) -> Path:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    results.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    return results
+
+
+@pytest.mark.parametrize(
+    ("gap", "expected"),
+    [(0, "(lines 1 and 2)"), (1, "(lines 1 and 3)")],
+)
+def test_append_run_names_the_line_of_the_existing_duplicate(
+    tmp_path: Path, gap: int, expected: str
+) -> None:
+    base = {
+        "task_id": "real-task",
+        "group": "C",
+        "correctness": 1.0,
+        "evidence_seconds": 1.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "context_unit": "tokens",
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    # A blank line still counts as a physical line, so the records sit on 1 and 3.
+    lines = [json.dumps(base | {"run_id": "kept"})]
+    lines.extend([""] * gap)
+    lines.append(json.dumps(base | {"run_id": "kept"}))
+    results.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    raw = results.read_bytes()
+
+    # The duplicate is in the history already, so only its own line is named.
+    with pytest.raises(ValueError) as error:
+        append_run(results, tasks, base | {"run_id": "new-run"})
+
+    assert str(error.value) == f"duplicate run_id: kept {expected}"
+    assert results.read_bytes() == raw
+
+
+def test_append_run_names_only_the_existing_line_for_a_proposed_duplicate(
+    tmp_path: Path,
+) -> None:
+    base = {
+        "task_id": "real-task",
+        "group": "C",
+        "correctness": 1.0,
+        "evidence_seconds": 1.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "context_unit": "tokens",
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    rows: list[dict[str, object]] = [base | {"run_id": "other"}, base | {"run_id": "kept"}]
+    results = _duplicate_history(tmp_path, rows)
+    tasks = tmp_path / "tasks.json"
+    raw = results.read_bytes()
+
+    with pytest.raises(ValueError) as error:
+        append_run(results, tasks, base | {"run_id": "kept"})
+
+    # A record that was never written has no line, so only the real one is named.
+    assert str(error.value) == "duplicate run_id: kept (line 2)"
+    assert results.read_bytes() == raw
+
+
+@pytest.mark.parametrize(
+    ("gap", "expected"),
+    [(0, "(lines 1 and 2)"), (1, "(lines 1 and 3)")],
+)
+def test_summarize_names_both_lines_of_a_duplicate_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], gap: int, expected: str
+) -> None:
+    tasks = tmp_path / "tasks.json"
+    tasks.write_text('[{"id":"real-task"}]', encoding="utf-8")
+    results = tmp_path / "results.jsonl"
+    base = {
+        "task_id": "real-task",
+        "correctness": 1.0,
+        "evidence_seconds": 1.0,
+        "investigation_commands": 1,
+        "context_units": 100,
+        "context_unit": "tokens",
+        "stale_memory_misuses": 0,
+        "maintenance_seconds": 0.0,
+        "opened_memory_ids": [],
+        "reused_memory_ids": [],
+    }
+    lines = [json.dumps(base | {"run_id": "run", "group": "A"})]
+    lines.extend([""] * gap)
+    lines.append(json.dumps(base | {"run_id": "run", "group": "C"}))
+    results.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    assert main([str(results), "--tasks", str(tasks)]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"error: duplicate run_id: run {expected}\n"
+
+    runs, read_lines = load_runs_with_lines(results)
+    assert read_lines == [1, 2 + gap]
+    with pytest.raises(ValueError) as error:
+        summarize(runs, {"real-task"}, lines=read_lines)
+    assert str(error.value) == f"duplicate run_id: run {expected}"
 
 
 @pytest.mark.parametrize("reverse_order", [False, True])

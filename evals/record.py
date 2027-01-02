@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from evals.summarize import load_runs, load_task_ids, validate_run
+    from evals.summarize import load_runs_with_lines, load_task_ids, validate_run
 except ModuleNotFoundError:  # Support `python3 evals/record.py ...`.
-    from summarize import load_runs, load_task_ids, validate_run
+    from summarize import load_runs_with_lines, load_task_ids, validate_run
 
 
 @contextlib.contextmanager
@@ -60,16 +60,20 @@ def append_run(results: Path, tasks: Path, run: dict[str, Any]) -> dict[str, Any
     lock_path = results.with_name(results.name + ".lock")
     with _exclusive_lock(lock_path):
         existing = []
+        existing_lines: list[int] = []
         if results.exists() and results.stat().st_size:
-            existing = load_runs(results)
-        existing_run_ids: set[str] = set()
-        for item in existing:
+            existing, existing_lines = load_runs_with_lines(results)
+        # Each id already in the history, with the physical line it is on.
+        existing_run_ids: dict[str, int] = {}
+        for line, item in zip(existing_lines, existing):
             run_id = item["run_id"]
             if run_id in existing_run_ids:
-                raise ValueError(f"duplicate run_id: {run_id}")
-            existing_run_ids.add(run_id)
+                first = existing_run_ids[run_id]
+                raise ValueError(f"duplicate run_id: {run_id} (lines {first} and {line})")
+            existing_run_ids[run_id] = line
         if normalized["run_id"] in existing_run_ids:
-            raise ValueError(f"duplicate run_id: {normalized['run_id']}")
+            line = existing_run_ids[normalized["run_id"]]
+            raise ValueError(f"duplicate run_id: {normalized['run_id']} (line {line})")
         unknown_existing_tasks = sorted({item["task_id"] for item in existing} - task_ids)
         if unknown_existing_tasks:
             raise ValueError(

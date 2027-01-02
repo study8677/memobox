@@ -6,6 +6,7 @@ import math
 import statistics
 import sys
 from collections import defaultdict
+from collections.abc import Sequence
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
@@ -182,16 +183,24 @@ def _read_input(path: Path, *, encoding: str) -> str:
         raise ValueError(f"{path}: {exc}") from exc
 
 
-def load_runs(path: Path) -> list[dict[str, Any]]:
+def load_runs_with_lines(path: Path) -> tuple[list[dict[str, Any]], list[int]]:
+    """The runs, and the physical JSONL line each one was read from. Blank lines count."""
+
     runs: list[dict[str, Any]] = []
+    lines: list[int] = []
     for line_number, line in enumerate(_read_input(path, encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
         value = json.loads(line)
         runs.append(validate_run(value, location=f"line {line_number}"))
+        lines.append(line_number)
     if not runs:
         raise ValueError("results file contains no runs")
-    return runs
+    return runs, lines
+
+
+def load_runs(path: Path) -> list[dict[str, Any]]:
+    return load_runs_with_lines(path)[0]
 
 
 def median(rows: list[dict[str, Any]], key: str) -> float:
@@ -240,19 +249,28 @@ def _format_task_ids(task_ids: set[str]) -> str:
     return ", ".join(display(task_id) for task_id in sorted(task_ids))
 
 
-def summarize(runs: list[dict[str, Any]], expected_task_ids: set[str]) -> dict[str, Any]:
+def summarize(
+    runs: list[dict[str, Any]],
+    expected_task_ids: set[str],
+    lines: Sequence[int] | None = None,
+) -> dict[str, Any]:
+    """Summarize valid runs. ``lines`` are the physical JSONL lines they came from."""
     by_group: dict[str, list[dict[str, Any]]] = defaultdict(list)
     by_task: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(
         lambda: defaultdict(list)
     )
-    run_ids: set[str] = set()
+    # Each run id with the physical line it came from, or its record position when the
+    # caller has no lines to give.
+    run_ids: dict[str, int] = {}
     # The first run of each unit, by its position among the valid records.
     context_units: dict[str, int] = {}
     for index, raw_run in enumerate(runs, 1):
         run = validate_run(raw_run, location=f"run {index}")
+        line = lines[index - 1] if lines is not None else index
         if run["run_id"] in run_ids:
-            raise ValueError(f"duplicate run_id: {run['run_id']}")
-        run_ids.add(run["run_id"])
+            first = run_ids[run["run_id"]]
+            raise ValueError(f"duplicate run_id: {run['run_id']} (lines {first} and {line})")
+        run_ids[run["run_id"]] = line
         context_units.setdefault(str(run["context_unit"]), index)
         by_group[run["group"]].append(run)
         by_task[run["task_id"]][run["group"]].append(run)
@@ -421,8 +439,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
-        runs = load_runs(args.results)
-        report = summarize(runs, load_task_ids(args.tasks))
+        runs, lines = load_runs_with_lines(args.results)
+        report = summarize(runs, load_task_ids(args.tasks), lines=lines)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
